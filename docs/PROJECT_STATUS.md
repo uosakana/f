@@ -25,6 +25,8 @@
   - 生成 manifest 记录筛选规则、特征列、标签列和 train/val/test 拆分。
 - 增加离线数据回收包：
   - 打包候选 JSON 记录、训练 CSV 和 manifest，便于无服务器场景下回收数据。
+- 增加第一版传统机器学习 baseline：
+  - 使用 Random Forest 训练 strategy、quality、scan_m、hypothesis 任务。
 
 ## 当前阶段
 
@@ -52,3 +54,4 @@
    - 积累 accepted/rejected、物理解释、结构信息、拟合策略、误差统计。
    - 使用 `python -m ml.build_dataset` 构建带 manifest 的训练候选集。
    - 使用 `python -m ml.export_package` 或 Web App 按钮导出离线回收包。
+   - 使用 `python -m ml.train_baseline` 在回收数据上训练第一版模型。

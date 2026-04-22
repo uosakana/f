@@ -51,6 +51,12 @@ python -m ml.build_dataset
 python -m ml.export_package
 ```
 
+训练第一版 Random Forest baseline：
+
+```powershell
+python -m ml.train_baseline --task strategy
+```
+
 ## 目录结构
 
 ```text
@@ -72,3 +78,4 @@ outputs/      旧版/命令行拟合输出，不建议改动
 - 机器学习先从标记记录和推荐器开始，再考虑训练模型。
 - 训练数据通过 `ml.build_dataset` 从人工标记记录生成，并保留 manifest 以便追溯。
 - 离线数据回收通过 `ml.export_package` 或 Web App 的 Export Data Package 完成。
+- 第一版机器学习使用 `ml.train_baseline` 训练 Random Forest baseline。

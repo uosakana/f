@@ -52,6 +52,12 @@ python -m ml.export_package
 
 这些方法比神经网络更容易解释，也更适合小数据。
 
+当前 baseline 训练入口见 `docs/ML_BASELINE.md`：
+
+```powershell
+python -m ml.train_baseline --task strategy
+```
+
 ## 第三阶段：神经网络
 
 当记录量足够大，并且标签质量稳定后，再考虑：

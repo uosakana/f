@@ -47,6 +47,8 @@ LABEL_COLUMNS = (
     "confidence",
     "hypothesis",
     "fit_strategy",
+    "scan_m",
+    "compare_models",
     "m",
     "best_scan_m",
     "worst_region",

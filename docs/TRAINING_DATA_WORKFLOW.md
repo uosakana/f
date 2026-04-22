@@ -198,3 +198,19 @@ accepted = true OR quality in good/acceptable
 - manifest 能说明这个数据集如何生成。
 - train/val/test 不把同一 `sample_id` 或同一 `comparison_group` 随机打散。
 - 第一版模型指标必须和 rule-based advice、相似记录推荐做对照。
+
+## 第一版 baseline
+
+训练 Random Forest baseline：
+
+```powershell
+python -m ml.train_baseline --task strategy
+```
+
+训练所有当前任务：
+
+```powershell
+python -m ml.train_baseline --task all
+```
+
+详细说明见 `docs/ML_BASELINE.md`。

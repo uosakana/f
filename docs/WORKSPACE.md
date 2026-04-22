@@ -35,6 +35,7 @@ feature/ml-label  标记、数据集、推荐器和后续机器学习
 - `app_data/records/`
 - `app_data/datasets/`
 - `app_data/packages/`
+- `app_data/models/`
 - `app_data/*.log`
 - `outputs/`
 - 本地 Excel 原始数据文件
@@ -58,3 +59,5 @@ datasets/curated/
 当前默认流程先把训练候选集输出到 `app_data/datasets/`，并生成 manifest。这个目录仍然属于本地运行数据，默认不进入 Git。
 
 离线回收 zip 默认输出到 `app_data/packages/`，也属于本地运行数据，默认不进入 Git。
+
+训练得到的本地模型默认输出到 `app_data/models/`，默认不进入 Git。未来发布版模型可以单独放到版本化的 `models/` 目录。
