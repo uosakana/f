@@ -27,6 +27,8 @@
   - 打包候选 JSON 记录、训练 CSV 和 manifest，便于无服务器场景下回收数据。
 - 增加第一版传统机器学习 baseline：
   - 使用 Random Forest 训练 strategy、quality、scan_m、hypothesis 任务。
+- 增加本地模型推理接口：
+  - Web App 在发现 `app_data/models/` 中的模型后自动显示本地 ML 推荐。
 
 ## 当前阶段
 

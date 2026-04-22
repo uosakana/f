@@ -58,6 +58,8 @@ python -m ml.export_package
 python -m ml.train_baseline --task strategy
 ```
 
+训练产物放在 `app_data/models/` 时，Web App 会通过本地 `/api/ml/recommend` 接口自动读取并显示推荐。
+
 ## 第三阶段：神经网络
 
 当记录量足够大，并且标签质量稳定后，再考虑：

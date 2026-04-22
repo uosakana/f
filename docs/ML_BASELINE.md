@@ -91,6 +91,8 @@ app_data/models/
 
 `.pkl` 是模型产物；`_metrics.json` 是评估指标和特征重要性。
 
+Web App 会自动查找 `app_data/models/` 里的最新模型文件。拟合完成后，如果存在模型，会在 Records 区域显示 Local ML recommendation。
+
 ## 评估指标
 
 重点先看：

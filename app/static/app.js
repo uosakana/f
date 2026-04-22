@@ -439,6 +439,7 @@ function buildRecommendationPayload() {
     sample_context: currentSampleContextPayload(),
     analysis_settings: currentAnalysisSettingsPayload(),
     manual_parameters: manualParamValues(),
+    labels: currentLabelPayload(),
     result: state.result,
   };
 }
@@ -544,6 +545,59 @@ function renderRecommendation(payload) {
     <span>Hypothesis: ${escapeHtml(rec.hypothesis || "none")} | expected mean: ${formatPct(rec.expected_mean_error)}</span>
     ${risks.map((note) => `<span>${escapeHtml(note)}</span>`).join("")}
   `;
+}
+
+function formatProbability(value) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return "--";
+  return `${(Number(value) * 100).toFixed(1)}%`;
+}
+
+function renderMlRecommendation(payload) {
+  const box = $("mlRecommendationBox");
+  if (payload.status === "no_models") {
+    box.textContent = "No local ML model loaded. Train models with python -m ml.train_baseline.";
+    return;
+  }
+  if (!payload.predictions || Object.keys(payload.predictions).length === 0) {
+    const details = payload.errors ? Object.values(payload.errors).join(" | ") : "";
+    box.textContent = details || payload.message || "No local ML prediction available.";
+    return;
+  }
+  const labels = {
+    strategy: "Strategy",
+    quality: "Quality",
+    scan_m: "Scan m",
+    hypothesis: "Hypothesis",
+  };
+  const rows = Object.entries(payload.predictions).map(([task, item]) => `
+    <span>${escapeHtml(labels[task] || task)}: ${escapeHtml(item.prediction)} | confidence ${formatProbability(item.probability)}</span>
+  `).join("");
+  const errorRows = payload.errors
+    ? Object.entries(payload.errors).map(([task, error]) => `<span>${escapeHtml(task)} error: ${escapeHtml(error)}</span>`).join("")
+    : "";
+  box.innerHTML = `
+    <strong>${escapeHtml(payload.message || "Local ML recommendation")}</strong>
+    ${rows}
+    ${errorRows}
+  `;
+}
+
+async function recommendFromLocalModels(options = {}) {
+  if (!state.result || !state.result.fit) {
+    if (!options.auto) throw new Error("Run or evaluate a fit before requesting local ML recommendations.");
+    return;
+  }
+  if (!options.auto) {
+    $("mlRecommendBtn").disabled = true;
+    setStatus("Running local ML recommendation...");
+  }
+  try {
+    const payload = await postJson("/api/ml/recommend", buildRecommendationPayload());
+    renderMlRecommendation(payload);
+    if (!options.auto) setStatus("Local ML recommendation ready.");
+  } finally {
+    if (!options.auto) $("mlRecommendBtn").disabled = false;
+  }
 }
 
 async function recommendFromRecords() {
@@ -699,6 +753,9 @@ function renderResult(result, options = {}) {
     $("recordStatus").textContent = "Current result not saved.";
   }
   redrawActiveView();
+  recommendFromLocalModels({ auto: true }).catch(() => {
+    $("mlRecommendationBox").textContent = "Local ML recommendation unavailable.";
+  });
 }
 
 function formatRegionStat(row) {
@@ -1137,6 +1194,7 @@ function bindEvents() {
   $("refreshRecordsBtn").addEventListener("click", () => refreshRecords().catch(showError));
   $("exportDatasetBtn").addEventListener("click", () => exportRecordsDataset().catch(showError));
   $("exportPackageBtn").addEventListener("click", () => exportDataPackage().catch(showError));
+  $("mlRecommendBtn").addEventListener("click", () => recommendFromLocalModels().catch(showError));
   $("recommendBtn").addEventListener("click", () => recommendFromRecords().catch(showError));
   $("setScaleCenterBtn").addEventListener("click", () => {
     try {

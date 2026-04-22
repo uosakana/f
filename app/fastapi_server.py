@@ -26,6 +26,7 @@ from fit.core import clone_config, evaluate_params
 from fit.workflow import AnalysisOptions, run_analysis
 from ml.recommender import recommend_from_records
 from ml.package_export import build_offline_data_package
+from ml.model_inference import list_local_models, predict_with_local_models
 from ml.record_features import export_records_dataset, list_record_summaries
 
 
@@ -227,6 +228,24 @@ async def recommend_endpoint(payload: dict = Body(...)):
         if not payload.get("result"):
             raise ValueError("Recommendation payload must include a fitting result.")
         return recommend_from_records(payload)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/ml/models")
+async def list_ml_models_endpoint():
+    try:
+        return {"ok": True, "models": list_local_models()}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/ml/recommend")
+async def ml_recommend_endpoint(payload: dict = Body(...)):
+    try:
+        if not payload.get("result"):
+            raise ValueError("ML recommendation payload must include a fitting result.")
+        return predict_with_local_models(payload)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
