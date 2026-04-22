@@ -1,0 +1,8 @@
+numpy
+scipy
+pandas
+matplotlib
+openpyxl
+fastapi
+uvicorn
+python-multipart

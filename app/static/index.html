@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dark Current Fitting Workbench</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div>
+          <h1>Dark Current Fitting Workbench</h1>
+          <p id="statusText">Load JV/I-V data to begin.</p>
+        </div>
+        <div class="top-actions">
+          <button id="inspectBtn" class="secondary" type="button">Inspect File</button>
+          <button id="runBtn" type="button">Run</button>
+        </div>
+      </header>
+
+      <aside class="sidebar">
+        <section class="panel">
+          <h2>Data</h2>
+          <label class="field">
+            <span>File</span>
+            <input id="fileInput" type="file" accept=".xlsx,.xls,.csv" />
+          </label>
+          <label class="field">
+            <span>Sheet</span>
+            <select id="sheetSelect">
+              <option value="">First sheet</option>
+            </select>
+          </label>
+          <div class="field-grid">
+            <label class="field">
+              <span>Combined range</span>
+              <input id="cellRange" placeholder="A1:B81" />
+              <small>Optional rectangle. Two columns are read as V/J; one column uses generated voltage.</small>
+            </label>
+            <div class="range-group">
+              <span class="group-label">Current range</span>
+              <div class="three-cols">
+                <label class="field compact-field">
+                  <span>Column</span>
+                  <input id="currentColumn" list="excelColumnSuggestions" placeholder="AA" autocomplete="off" />
+                  <datalist id="excelColumnSuggestions"></datalist>
+                </label>
+                <label class="field compact-field">
+                  <span>Start row</span>
+                  <input id="currentStartRow" inputmode="numeric" placeholder="82" />
+                </label>
+                <label class="field compact-field">
+                  <span>End row</span>
+                  <input id="currentEndRow" inputmode="numeric" placeholder="182" />
+                </label>
+              </div>
+            </div>
+            <div class="range-group">
+              <span class="group-label">Generated voltage</span>
+              <div class="three-cols">
+                <label class="field compact-field">
+                  <span>Start</span>
+                  <input id="voltageStart" type="number" step="0.01" value="-1" />
+                </label>
+                <label class="field compact-field">
+                  <span>End</span>
+                  <input id="voltageEnd" type="number" step="0.01" value="1" />
+                </label>
+                <label class="field compact-field">
+                  <span>Step</span>
+                  <input id="voltageStep" type="number" step="0.01" value="0.01" />
+                </label>
+              </div>
+            </div>
+          </div>
+          <div id="fileMeta" class="meta">No file inspected.</div>
+        </section>
+
+        <section class="panel">
+          <h2>Analysis</h2>
+          <label class="field">
+            <span>Fit strategy</span>
+            <select id="fitStrategy">
+              <option value="quick_global">Quick Global</option>
+              <option value="weighted_regions">Weighted Regions</option>
+              <option value="staged_physical">Staged Physical</option>
+            </select>
+          </label>
+          <div class="task-list">
+            <label class="toggle-row">
+              <input id="scanMToggle" type="checkbox" />
+              <span>Scan m and use best m</span>
+            </label>
+            <label class="toggle-row">
+              <input id="compareModelsToggle" type="checkbox" />
+              <span>Compare leakage models</span>
+            </label>
+          </div>
+          <label class="field">
+            <span>m values</span>
+            <input id="mValues" value="1.8, 2.0, 2.4, 2.8, 3.2" />
+          </label>
+          <div class="weight-grid">
+            <label class="field compact-field">
+              <span>Reverse</span>
+              <input id="reverseWeight" type="number" step="0.1" value="1.5" />
+            </label>
+            <label class="field compact-field">
+              <span>Near 0</span>
+              <input id="nearZeroWeight" type="number" step="0.1" value="0.5" />
+            </label>
+            <label class="field compact-field">
+              <span>Forward</span>
+              <input id="forwardWeight" type="number" step="0.1" value="1.0" />
+            </label>
+            <label class="field compact-field">
+              <span>High forward</span>
+              <input id="highForwardWeight" type="number" step="0.1" value="1.5" />
+            </label>
+          </div>
+          <div class="mode-help">
+            <p><strong>Quick Global</strong> runs a fast fit on the selected voltage window.</p>
+            <p><strong>Weighted Regions</strong> changes the loss balance across voltage regions.</p>
+            <p><strong>Staged Physical</strong> estimates leakage first, then diode/series terms.</p>
+          </div>
+        </section>
+
+        <section class="panel preview-panel">
+          <h2>Preview</h2>
+          <div id="previewTable" class="preview-empty">No preview.</div>
+        </section>
+      </aside>
+
+      <main class="workspace">
+        <section class="result-strip">
+          <div class="metric">
+            <span>Mean Error</span>
+            <strong id="meanError">--</strong>
+          </div>
+          <div class="metric">
+            <span>Max Error</span>
+            <strong id="maxError">--</strong>
+          </div>
+          <div class="metric">
+            <span>Effective Points</span>
+            <strong id="pointsCount">--</strong>
+          </div>
+          <div class="metric">
+            <span>Best m</span>
+            <strong id="bestM">--</strong>
+          </div>
+        </section>
+
+        <section class="chart-panel">
+          <div class="tabs" role="tablist" aria-label="Result views">
+            <button class="tab active" data-view="fit" type="button">Fit Curves</button>
+            <button class="tab" data-view="error" type="button">Error</button>
+            <button class="tab" data-view="scan" type="button">m Scan</button>
+            <button class="tab" data-view="models" type="button">Models</button>
+          </div>
+          <div class="view active" id="view-fit">
+            <canvas id="fitCanvas" width="960" height="520"></canvas>
+            <div class="legend">
+              <span><i class="swatch measured"></i>Measured</span>
+              <span><i class="swatch fitted"></i>Fitted</span>
+              <span><i class="swatch diode"></i>Diode</span>
+              <span><i class="swatch ohmic"></i>Ohmic</span>
+              <span><i class="swatch nonohmic"></i>Non-ohmic</span>
+            </div>
+          </div>
+          <div class="view" id="view-error">
+            <canvas id="errorCanvas" width="960" height="520"></canvas>
+          </div>
+          <div class="view" id="view-scan">
+            <table class="result-table">
+              <thead>
+                <tr><th>Rank</th><th>m</th><th>Mean</th><th>Max</th><th>J0</th><th>Rs</th><th>Rsh</th><th>k</th></tr>
+              </thead>
+              <tbody id="scanRows"></tbody>
+            </table>
+          </div>
+          <div class="view" id="view-models">
+            <table class="result-table">
+              <thead>
+                <tr><th>Rank</th><th>Model</th><th>BIC</th><th>AIC</th><th>Mean</th><th>Max</th><th>Free</th></tr>
+              </thead>
+              <tbody id="modelRows"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+
+      <aside class="inspector">
+        <section class="panel">
+          <h2>Parameters</h2>
+          <dl class="params">
+            <dt>J0</dt><dd id="paramJ0">--</dd>
+            <dt>Rs</dt><dd id="paramRs">--</dd>
+            <dt>Rsh</dt><dd id="paramRsh">--</dd>
+            <dt>k</dt><dd id="paramK">--</dd>
+            <dt>m</dt><dd id="paramM">--</dd>
+          </dl>
+          <div class="param-editor">
+            <div class="param-grid">
+              <label class="field compact-field">
+                <span>J0</span>
+                <input id="editJ0" value="1e-9" inputmode="decimal" />
+              </label>
+              <label class="field compact-field">
+                <span>Rs</span>
+                <input id="editRs" value="1e3" inputmode="decimal" />
+              </label>
+              <label class="field compact-field">
+                <span>Rsh</span>
+                <input id="editRsh" value="1e7" inputmode="decimal" />
+              </label>
+              <label class="field compact-field">
+                <span>k</span>
+                <input id="editK" value="5e-7" inputmode="decimal" />
+              </label>
+              <label class="field compact-field">
+                <span>m</span>
+                <input id="editM" value="2.4" inputmode="decimal" />
+              </label>
+            </div>
+            <div class="knob-toolbar">
+              <label class="field compact-field">
+                <span>Scale span</span>
+                <select id="scaleSpan">
+                  <option value="0.3">Fine</option>
+                  <option value="1" selected>Normal</option>
+                  <option value="2">Wide</option>
+                </select>
+              </label>
+              <button id="setScaleCenterBtn" class="secondary" type="button">Set Center</button>
+            </div>
+            <div class="knob-grid">
+              <label class="slider-field">
+                <span>J0 <output id="scaleJ0Label">x1.00</output></span>
+                <input id="scaleJ0" type="range" min="-1" max="1" step="0.01" value="0" />
+              </label>
+              <label class="slider-field">
+                <span>Rs <output id="scaleRsLabel">x1.00</output></span>
+                <input id="scaleRs" type="range" min="-1" max="1" step="0.01" value="0" />
+              </label>
+              <label class="slider-field">
+                <span>Rsh <output id="scaleRshLabel">x1.00</output></span>
+                <input id="scaleRsh" type="range" min="-1" max="1" step="0.01" value="0" />
+              </label>
+              <label class="slider-field">
+                <span>k <output id="scaleKLabel">x1.00</output></span>
+                <input id="scaleK" type="range" min="-1" max="1" step="0.01" value="0" />
+              </label>
+            </div>
+            <div class="param-actions">
+              <button id="useFitParamsBtn" class="secondary" type="button">Use Fit</button>
+              <button id="evaluateParamsBtn" class="secondary" type="button">Evaluate</button>
+              <button id="optimizeFromParamsBtn" type="button">Optimize</button>
+            </div>
+            <label class="toggle-row">
+              <input id="liveAdjustToggle" type="checkbox" checked />
+              <span>Live parameter adjustment</span>
+            </label>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>Region Error</h2>
+          <dl class="params">
+            <dt>Reverse</dt><dd id="regionReverse">--</dd>
+            <dt>Near 0</dt><dd id="regionNearZero">--</dd>
+            <dt>Forward</dt><dd id="regionForward">--</dd>
+            <dt>High +V</dt><dd id="regionHighForward">--</dd>
+          </dl>
+        </section>
+
+        <section class="panel">
+          <h2>Mechanism Notes</h2>
+          <ul id="notesList" class="notes">
+            <li>No analysis yet.</li>
+          </ul>
+        </section>
+
+        <section class="panel">
+          <h2>Record Label</h2>
+          <label class="toggle-row">
+            <input id="labelAccepted" type="checkbox" />
+            <span>Accepted fit</span>
+          </label>
+          <div class="label-grid">
+            <label class="field compact-field">
+              <span>Quality</span>
+              <select id="labelQuality">
+                <option value="acceptable">Acceptable</option>
+                <option value="good">Good</option>
+                <option value="poor">Poor</option>
+                <option value="reject">Reject</option>
+              </select>
+            </label>
+            <label class="field compact-field">
+              <span>Confidence</span>
+              <select id="labelConfidence">
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="low">Low</option>
+              </select>
+            </label>
+          </div>
+          <label class="field">
+            <span>Hypothesis</span>
+            <select id="labelHypothesis">
+              <option value="none">None</option>
+              <option value="leakage_reduced">Leakage reduced</option>
+              <option value="leakage_increased">Leakage increased</option>
+              <option value="recombination_changed">Recombination changed</option>
+              <option value="series_resistance_changed">Series resistance changed</option>
+              <option value="interface_passivation">Interface passivation</option>
+              <option value="other">Other</option>
+            </select>
+          </label>
+          <div class="evidence-grid" aria-label="External evidence">
+            <label><input type="checkbox" data-evidence="crack" /> Crack</label>
+            <label><input type="checkbox" data-evidence="pinhole" /> Pinhole</label>
+            <label><input type="checkbox" data-evidence="morphology" /> Morphology</label>
+            <label><input type="checkbox" data-evidence="interlayer" /> Interlayer</label>
+            <label><input type="checkbox" data-evidence="reference_comparison" /> Reference</label>
+            <label><input type="checkbox" data-evidence="device_structure" /> Structure</label>
+          </div>
+          <label class="field">
+            <span>Notes</span>
+            <textarea id="labelNotes" rows="4"></textarea>
+          </label>
+          <button id="saveRecordBtn" class="secondary full-width" type="button">Save Record</button>
+          <div id="recordStatus" class="meta compact-meta">No record saved.</div>
+        </section>
+
+        <section class="panel">
+          <h2>Records</h2>
+          <div class="record-actions">
+            <button id="refreshRecordsBtn" class="secondary" type="button">Refresh</button>
+            <button id="exportDatasetBtn" type="button">Export CSV</button>
+          </div>
+          <button id="recommendBtn" class="secondary full-width record-recommend" type="button">Recommend From Records</button>
+          <div id="recommendationBox" class="recommendation-box">No recommendation.</div>
+          <div id="recordsSummary" class="meta compact-meta">No records loaded.</div>
+          <div id="recordsList" class="records-list"></div>
+        </section>
+      </aside>
+    </div>
+    <script src="/static/app.js"></script>
+  </body>
+</html>

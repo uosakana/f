@@ -1,0 +1,235 @@
+from __future__ import annotations
+
+import csv
+import json
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_RECORD_DIR = ROOT / "app_data" / "records"
+DEFAULT_DATASET_DIR = ROOT / "app_data" / "datasets"
+
+
+def _as_float(value: Any, default: float | None = None) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return default
+    return number if np.isfinite(number) else default
+
+
+def _as_array(values: Any) -> np.ndarray:
+    if values is None:
+        return np.array([], dtype=float)
+    return np.asarray(values, dtype=float).reshape(-1)
+
+
+def _get(mapping: dict[str, Any], path: str, default: Any = None) -> Any:
+    current: Any = mapping
+    for key in path.split("."):
+        if not isinstance(current, dict) or key not in current:
+            return default
+        current = current[key]
+    return current
+
+
+def _log_slope(voltage: np.ndarray, current: np.ndarray, mask: np.ndarray) -> float | None:
+    selected = mask & np.isfinite(voltage) & np.isfinite(current) & (np.abs(current) > 0.0)
+    if int(np.sum(selected)) < 3:
+        return None
+    x = voltage[selected]
+    y = np.log10(np.abs(current[selected]))
+    try:
+        slope, _ = np.polyfit(x, y, 1)
+    except Exception:
+        return None
+    return float(slope)
+
+
+def curve_features(series: dict[str, Any]) -> dict[str, Any]:
+    voltage = _as_array(series.get("voltage"))
+    measured = _as_array(series.get("measured"))
+    if voltage.size == 0 or measured.size == 0 or voltage.size != measured.size:
+        return {
+            "curve_points": 0,
+            "voltage_min": None,
+            "voltage_max": None,
+            "voltage_span": None,
+            "current_abs_min": None,
+            "current_abs_max": None,
+            "current_abs_log_span": None,
+            "reverse_points": 0,
+            "forward_points": 0,
+            "current_sign_changes": 0,
+            "reverse_log_slope": None,
+            "forward_log_slope": None,
+        }
+
+    finite = np.isfinite(voltage) & np.isfinite(measured)
+    abs_current = np.abs(measured[finite])
+    positive_abs = abs_current[abs_current > 0.0]
+    signs = np.sign(measured[finite])
+    nonzero_signs = signs[signs != 0.0]
+    sign_changes = int(np.sum(nonzero_signs[1:] != nonzero_signs[:-1])) if nonzero_signs.size > 1 else 0
+
+    if positive_abs.size:
+        current_min = float(np.min(positive_abs))
+        current_max = float(np.max(positive_abs))
+        log_span = float(np.log10(current_max) - np.log10(current_min)) if current_min > 0.0 else None
+    else:
+        current_min = None
+        current_max = None
+        log_span = None
+
+    return {
+        "curve_points": int(voltage.size),
+        "voltage_min": float(np.min(voltage[finite])) if np.any(finite) else None,
+        "voltage_max": float(np.max(voltage[finite])) if np.any(finite) else None,
+        "voltage_span": float(np.max(voltage[finite]) - np.min(voltage[finite])) if np.any(finite) else None,
+        "current_abs_min": current_min,
+        "current_abs_max": current_max,
+        "current_abs_log_span": log_span,
+        "reverse_points": int(np.sum((voltage < 0.0) & finite)),
+        "forward_points": int(np.sum((voltage > 0.0) & finite)),
+        "current_sign_changes": sign_changes,
+        "reverse_log_slope": _log_slope(voltage, measured, voltage < -0.05),
+        "forward_log_slope": _log_slope(voltage, measured, voltage > 0.05),
+    }
+
+
+def load_records(record_dir: str | Path = DEFAULT_RECORD_DIR) -> list[dict[str, Any]]:
+    directory = Path(record_dir)
+    if not directory.exists():
+        return []
+    records: list[dict[str, Any]] = []
+    for path in sorted(directory.glob("fit_record_*.json")):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        data["_record_path"] = str(path)
+        records.append(data)
+    return records
+
+
+def flatten_record(record: dict[str, Any]) -> dict[str, Any]:
+    fit = _get(record, "result.fit", {}) or {}
+    stats = fit.get("stats", {}) or {}
+    diagnostics = fit.get("diagnostics", {}) or {}
+    params = list(fit.get("params") or [])
+    labels = record.get("labels", {}) or {}
+    settings = record.get("analysis_settings", {}) or {}
+    weights = settings.get("region_weights", {}) or {}
+    region = diagnostics.get("region_stats", {}) or {}
+    component = diagnostics.get("component_percent", {}) or {}
+    m_scan = _get(record, "result.m_scan", []) or []
+    models = _get(record, "result.model_comparison", []) or []
+    best_scan = m_scan[0] if m_scan else {}
+    best_model = models[0] if models else {}
+
+    row: dict[str, Any] = {
+        "record_id": record.get("record_id"),
+        "saved_at": record.get("saved_at"),
+        "record_path": record.get("_record_path"),
+        "accepted": bool(labels.get("accepted", False)),
+        "quality": labels.get("quality"),
+        "confidence": labels.get("confidence"),
+        "hypothesis": labels.get("hypothesis"),
+        "external_evidence": "|".join(labels.get("external_evidence") or []),
+        "label_notes": labels.get("notes"),
+        "fit_strategy": settings.get("fit_strategy") or diagnostics.get("strategy"),
+        "scan_m": bool(settings.get("scan_m", False)),
+        "compare_models": bool(settings.get("compare_models", False)),
+        "reverse_weight": _as_float(weights.get("reverse")),
+        "near_zero_weight": _as_float(weights.get("near_zero")),
+        "forward_weight": _as_float(weights.get("forward")),
+        "high_forward_weight": _as_float(weights.get("high_forward")),
+        "m": _as_float(fit.get("m")),
+        "J0": _as_float(params[0] if len(params) > 0 else None),
+        "Rs": _as_float(params[1] if len(params) > 1 else None),
+        "Rsh": _as_float(params[2] if len(params) > 2 else None),
+        "k": _as_float(params[3] if len(params) > 3 else None),
+        "mean_error": _as_float(stats.get("mean")),
+        "max_error": _as_float(stats.get("max")),
+        "median_error": _as_float(stats.get("median")),
+        "included_points": _as_float(stats.get("included_points")),
+        "negative_mean_error": _as_float(stats.get("negative_mean")),
+        "positive_mean_error": _as_float(stats.get("positive_mean")),
+        "reverse_mean_error": _as_float(_get(region, "reverse.mean")),
+        "near_zero_mean_error": _as_float(_get(region, "near_zero.mean")),
+        "forward_mean_error": _as_float(_get(region, "forward.mean")),
+        "high_forward_mean_error": _as_float(_get(region, "high_forward.mean")),
+        "worst_region": region.get("worst_region"),
+        "diode_component_pct": _as_float(component.get("diode")),
+        "ohmic_component_pct": _as_float(component.get("ohmic")),
+        "nonohmic_component_pct": _as_float(component.get("nonohmic")),
+        "negative_nonohmic_to_ohmic": _as_float(diagnostics.get("negative_leakage_nonohmic_to_ohmic")),
+        "boundary_hit_count": len(diagnostics.get("boundary_hits") or []),
+        "warning_count": len(diagnostics.get("warnings") or []),
+        "best_scan_m": _as_float(best_scan.get("m")),
+        "best_scan_mean_error": _as_float(_get(best_scan, "stats.mean")),
+        "best_model_name": best_model.get("name"),
+        "best_model_bic": _as_float(best_model.get("bic")),
+        "source_path": _get(record, "result.dataset.path") or _get(record, "data_selection.path"),
+        "current_range": _get(record, "data_selection.current_range") or _get(record, "result.dataset.current_range"),
+        "cell_range": _get(record, "data_selection.cell_range") or _get(record, "result.dataset.cell_range"),
+        "voltage_start": _as_float(_get(record, "data_selection.voltage_start")),
+        "voltage_end": _as_float(_get(record, "data_selection.voltage_end")),
+        "voltage_step": _as_float(_get(record, "data_selection.voltage_step")),
+    }
+    row.update(curve_features(fit.get("series", {}) or {}))
+    return row
+
+
+def list_record_summaries(record_dir: str | Path = DEFAULT_RECORD_DIR) -> list[dict[str, Any]]:
+    summaries = []
+    for record in load_records(record_dir):
+        row = flatten_record(record)
+        summaries.append(
+            {
+                "record_id": row.get("record_id"),
+                "saved_at": row.get("saved_at"),
+                "accepted": row.get("accepted"),
+                "quality": row.get("quality"),
+                "confidence": row.get("confidence"),
+                "hypothesis": row.get("hypothesis"),
+                "fit_strategy": row.get("fit_strategy"),
+                "m": row.get("m"),
+                "mean_error": row.get("mean_error"),
+                "max_error": row.get("max_error"),
+                "worst_region": row.get("worst_region"),
+                "record_path": row.get("record_path"),
+            }
+        )
+    return sorted(summaries, key=lambda item: item.get("saved_at") or "", reverse=True)
+
+
+def export_records_dataset(
+    record_dir: str | Path = DEFAULT_RECORD_DIR,
+    output_dir: str | Path = DEFAULT_DATASET_DIR,
+) -> tuple[Path, int]:
+    rows = [flatten_record(record) for record in load_records(record_dir)]
+    output = Path(output_dir)
+    output.mkdir(parents=True, exist_ok=True)
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    path = output / f"fit_records_dataset_{timestamp}.csv"
+
+    fieldnames: list[str] = []
+    for row in rows:
+        for key in row:
+            if key not in fieldnames:
+                fieldnames.append(key)
+
+    if not fieldnames:
+        fieldnames = ["record_id"]
+
+    with path.open("w", newline="", encoding="utf-8-sig") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow(row)
+    return path, len(rows)

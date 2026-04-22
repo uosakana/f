@@ -1,0 +1,30 @@
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Local runtime data
+app_data/uploads/
+app_data/datasets/
+app_data/records/
+app_data/*.log
+
+# Generated fitting outputs
+outputs/
+
+# Local experiment files
+*.xlsx
+*.xls
+
+# Editor/system files
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

@@ -1,0 +1,225 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import uvicorn
+from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from app.api_utils import (
+    STATIC_DIR,
+    UPLOADS,
+    analysis_payload,
+    fit_payload,
+    none_if_blank,
+    optional_float,
+    params_meta_from_values,
+    parse_params,
+    parse_m_values,
+    save_record,
+    save_upload,
+    serialize_file_info,
+)
+from data_io import DataSelection, inspect_file, load_dataset
+from fit.core import clone_config, evaluate_params
+from fit.workflow import AnalysisOptions, run_analysis
+from ml.recommender import recommend_from_records
+from ml.record_features import export_records_dataset, list_record_summaries
+
+
+app = FastAPI(title="Dark Current Fitting Workbench", version="0.1.0")
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.get("/")
+def index() -> FileResponse:
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.post("/api/inspect")
+async def inspect_endpoint(
+    file: UploadFile | None = File(default=None),
+    upload_id: str = Form(default=""),
+    sheet_name: str = Form(default=""),
+):
+    try:
+        if file is not None and file.filename:
+            content = await file.read()
+            upload_id, file_path = save_upload(file.filename, content)
+        elif upload_id:
+            file_path = UPLOADS.get(upload_id)
+            if file_path is None:
+                raise ValueError("Unknown upload id. Upload the file again.")
+        else:
+            raise ValueError("Upload a file before inspecting data.")
+
+        info = inspect_file(file_path, sheet_name=none_if_blank(sheet_name))
+        return {"ok": True, "upload_id": upload_id, "file": serialize_file_info(info)}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/analyze")
+async def analyze_endpoint(
+    upload_id: str = Form(...),
+    sheet_name: str = Form(default=""),
+    cell_range: str = Form(default=""),
+    voltage_range: str = Form(default=""),
+    current_range: str = Form(default=""),
+    voltage_start: float = Form(default=-1.0),
+    voltage_end: float = Form(default=1.0),
+    voltage_step: float = Form(default=0.01),
+    mode: str = Form(default="fit"),
+    fit_strategy: str = Form(default="quick_global"),
+    reverse_weight: float = Form(default=1.5),
+    near_zero_weight: float = Form(default=0.5),
+    forward_weight: float = Form(default=1.0),
+    high_forward_weight: float = Form(default=1.5),
+    scan_m: bool = Form(default=False),
+    use_best_m_after_scan: bool = Form(default=True),
+    compare_models: bool = Form(default=False),
+    m_values: str = Form(default=""),
+    use_initial_params: bool = Form(default=False),
+    param_j0: str = Form(default=""),
+    param_rs: str = Form(default=""),
+    param_rsh: str = Form(default=""),
+    param_k: str = Form(default=""),
+    param_m: str = Form(default=""),
+):
+    try:
+        file_path = UPLOADS.get(upload_id)
+        if file_path is None:
+            raise ValueError("Upload and inspect a file before running analysis.")
+
+        run_scan = mode in {"scan", "analyze"} or scan_m
+        run_compare = mode in {"compare", "analyze"} or compare_models
+        dataset = load_dataset(
+            DataSelection(
+                path=file_path,
+                sheet_name=none_if_blank(sheet_name),
+                cell_range=none_if_blank(cell_range),
+                voltage_range=none_if_blank(voltage_range),
+                current_range=none_if_blank(current_range),
+                voltage_start=voltage_start,
+                voltage_end=voltage_end,
+                voltage_step=voltage_step,
+            )
+        )
+        m_value = optional_float(param_m)
+        config = clone_config(m=m_value) if m_value is not None else None
+        params_meta = None
+        if use_initial_params:
+            params_meta = params_meta_from_values(parse_params(param_j0, param_rs, param_rsh, param_k))
+        options = AnalysisOptions(
+            run_fit=True,
+            fit_strategy=fit_strategy,
+            reverse_weight=reverse_weight,
+            near_zero_weight=near_zero_weight,
+            forward_weight=forward_weight,
+            high_forward_weight=high_forward_weight,
+            scan_m=run_scan,
+            use_best_m_after_scan=use_best_m_after_scan,
+            compare_models=run_compare,
+            m_values=parse_m_values(m_values),
+            fit_verbose=False,
+            analysis_verbose=False,
+        )
+        analysis = run_analysis(dataset.data_v, dataset.data_jd, options, config=config, params_meta=params_meta)
+        return {"ok": True, "result": analysis_payload(dataset, analysis)}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/evaluate")
+async def evaluate_endpoint(
+    upload_id: str = Form(...),
+    sheet_name: str = Form(default=""),
+    cell_range: str = Form(default=""),
+    voltage_range: str = Form(default=""),
+    current_range: str = Form(default=""),
+    voltage_start: float = Form(default=-1.0),
+    voltage_end: float = Form(default=1.0),
+    voltage_step: float = Form(default=0.01),
+    param_j0: str = Form(...),
+    param_rs: str = Form(...),
+    param_rsh: str = Form(...),
+    param_k: str = Form(...),
+    param_m: str = Form(default=""),
+):
+    try:
+        file_path = UPLOADS.get(upload_id)
+        if file_path is None:
+            raise ValueError("Upload and inspect a file before evaluating parameters.")
+
+        dataset = load_dataset(
+            DataSelection(
+                path=file_path,
+                sheet_name=none_if_blank(sheet_name),
+                cell_range=none_if_blank(cell_range),
+                voltage_range=none_if_blank(voltage_range),
+                current_range=none_if_blank(current_range),
+                voltage_start=voltage_start,
+                voltage_end=voltage_end,
+                voltage_step=voltage_step,
+            )
+        )
+        params = parse_params(param_j0, param_rs, param_rsh, param_k)
+        m_value = optional_float(param_m)
+        config = clone_config(m=m_value) if m_value is not None else None
+        fit = evaluate_params(
+            dataset.data_v,
+            dataset.data_jd,
+            params,
+            config=config,
+            params_meta=params_meta_from_values(params),
+        )
+        return {"ok": True, "result": fit_payload(dataset, fit, notes=["Manual parameter evaluation only; no optimization was run."])}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/records")
+async def save_record_endpoint(payload: dict = Body(...)):
+    try:
+        if not payload.get("result"):
+            raise ValueError("Record payload must include a fitting result.")
+        path = save_record(payload)
+        return {"ok": True, "record_path": str(path)}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/records")
+async def list_records_endpoint():
+    try:
+        return {"ok": True, "records": list_record_summaries()}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/records/export")
+async def export_records_endpoint():
+    try:
+        path, count = export_records_dataset()
+        return {"ok": True, "dataset_path": str(path), "record_count": count}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/recommend")
+async def recommend_endpoint(payload: dict = Body(...)):
+    try:
+        if not payload.get("result"):
+            raise ValueError("Recommendation payload must include a fitting result.")
+        return recommend_from_records(payload)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def main() -> None:
+    uvicorn.run("app.fastapi_server:app", host="127.0.0.1", port=8011, reload=False)
+
+
+if __name__ == "__main__":
+    main()
