@@ -16,6 +16,7 @@
 - 原始曲线特征。
 - 拟合策略和参数。
 - 误差统计和分区误差。
+- 样品编号、批次、参考/处理角色、器件结构、工艺处理、对照组。
 - 是否接受该拟合。
 - 拟合质量等级。
 - 物理假设，例如 layer/interface leakage、shunt、contact/series limitation。
@@ -24,6 +25,8 @@
 - 人工备注。
 
 这个阶段不需要神经网络，只需要稳定保存记录。
+
+当前 Web App 保存的记录使用 `schema_version=2`。字段说明见 `docs/LABEL_SCHEMA.md`。
 
 ## 第二阶段：传统机器学习
 

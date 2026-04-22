@@ -128,6 +128,9 @@ def recommend_from_records(payload: dict[str, Any], *, neighbor_count: int = 5) 
                 "quality": row.get("quality"),
                 "confidence": row.get("confidence"),
                 "hypothesis": row.get("hypothesis"),
+                "sample_id": row.get("sample_id"),
+                "sample_role": row.get("sample_role"),
+                "comparison_group": row.get("comparison_group"),
                 "mean_error": row.get("mean_error"),
                 "worst_region": row.get("worst_region"),
             }

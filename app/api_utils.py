@@ -9,6 +9,8 @@ from typing import Any
 
 import numpy as np
 
+from ml.record_schema import normalize_record_payload
+
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC_DIR = ROOT / "app" / "static"
@@ -39,13 +41,9 @@ def save_record(payload: dict[str, Any]) -> Path:
     RECORD_DIR.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     record_id = uuid.uuid4().hex[:8]
+    saved_at = datetime.now().isoformat(timespec="seconds")
     record = json_compatible(
-        {
-            **payload,
-            "schema_version": 1,
-            "record_id": record_id,
-            "saved_at": datetime.now().isoformat(timespec="seconds"),
-        }
+        normalize_record_payload(payload, record_id=record_id, saved_at=saved_at)
     )
     path = RECORD_DIR / f"fit_record_{timestamp}_{record_id}.json"
     path.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")

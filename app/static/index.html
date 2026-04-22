@@ -284,6 +284,42 @@
 
         <section class="panel">
           <h2>Record Label</h2>
+          <div class="label-grid">
+            <label class="field compact-field">
+              <span>Sample ID</span>
+              <input id="sampleId" placeholder="Device or sample name" />
+            </label>
+            <label class="field compact-field">
+              <span>Batch</span>
+              <input id="sampleBatch" placeholder="Batch / group" />
+            </label>
+          </div>
+          <label class="field">
+            <span>Role</span>
+            <select id="sampleRole">
+              <option value="unknown">Unknown</option>
+              <option value="reference">Reference</option>
+              <option value="control">Control</option>
+              <option value="treatment">Treatment</option>
+              <option value="target">Target</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Structure</span>
+            <textarea id="sampleStructure" rows="2" placeholder="Layer stack, interlayer, device architecture..."></textarea>
+          </label>
+          <label class="field">
+            <span>Process / treatment</span>
+            <textarea id="sampleProcess" rows="2" placeholder="Modification, annealing, additive, passivation..."></textarea>
+          </label>
+          <label class="field">
+            <span>Expected outcome</span>
+            <textarea id="expectedOutcome" rows="2" placeholder="What should improve or worsen, if known"></textarea>
+          </label>
+          <label class="field">
+            <span>Comparison group</span>
+            <input id="comparisonGroup" placeholder="Reference sample, baseline group, paper figure..." />
+          </label>
           <label class="toggle-row">
             <input id="labelAccepted" type="checkbox" />
             <span>Accepted fit</span>

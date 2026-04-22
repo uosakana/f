@@ -390,6 +390,18 @@ function currentAnalysisSettingsPayload() {
   };
 }
 
+function currentSampleContextPayload() {
+  return {
+    sample_id: $("sampleId").value.trim(),
+    batch: $("sampleBatch").value.trim(),
+    role: $("sampleRole").value,
+    structure: $("sampleStructure").value.trim(),
+    process: $("sampleProcess").value.trim(),
+    expected_outcome: $("expectedOutcome").value.trim(),
+    comparison_group: $("comparisonGroup").value.trim(),
+  };
+}
+
 function currentLabelPayload() {
   const evidence = Array.from(document.querySelectorAll("[data-evidence]:checked"))
     .map((el) => el.dataset.evidence);
@@ -410,6 +422,7 @@ function buildRecordPayload() {
   return {
     created_at: new Date().toISOString(),
     data_selection: currentDataSelectionPayload(),
+    sample_context: currentSampleContextPayload(),
     analysis_settings: currentAnalysisSettingsPayload(),
     manual_parameters: manualParamValues(),
     labels: currentLabelPayload(),
@@ -423,6 +436,7 @@ function buildRecommendationPayload() {
   }
   return {
     data_selection: currentDataSelectionPayload(),
+    sample_context: currentSampleContextPayload(),
     analysis_settings: currentAnalysisSettingsPayload(),
     manual_parameters: manualParamValues(),
     result: state.result,
@@ -452,9 +466,10 @@ function renderRecords(records) {
   }
   $("recordsList").innerHTML = recent.map((record) => `
     <div class="record-item">
-      <strong>${escapeHtml(record.saved_at || record.record_id || "record")}</strong>
+      <strong>${escapeHtml(record.sample_id || record.saved_at || record.record_id || "record")}</strong>
       <span>${escapeHtml(record.quality || "--")} | ${escapeHtml(record.hypothesis || "none")} | mean ${formatPct(record.mean_error)}</span>
       <span>${escapeHtml(record.fit_strategy || "--")} | m ${record.m ?? "--"} | ${escapeHtml(record.worst_region || "--")}</span>
+      <span>${escapeHtml(record.sample_role || "unknown")} | ${escapeHtml(record.comparison_group || "--")}</span>
     </div>
   `).join("");
 }

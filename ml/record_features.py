@@ -122,6 +122,7 @@ def flatten_record(record: dict[str, Any]) -> dict[str, Any]:
     diagnostics = fit.get("diagnostics", {}) or {}
     params = list(fit.get("params") or [])
     labels = record.get("labels", {}) or {}
+    context = record.get("sample_context", {}) or {}
     settings = record.get("analysis_settings", {}) or {}
     weights = settings.get("region_weights", {}) or {}
     region = diagnostics.get("region_stats", {}) or {}
@@ -135,6 +136,15 @@ def flatten_record(record: dict[str, Any]) -> dict[str, Any]:
         "record_id": record.get("record_id"),
         "saved_at": record.get("saved_at"),
         "record_path": record.get("_record_path"),
+        "schema_version": record.get("schema_version"),
+        "record_type": record.get("record_type"),
+        "sample_id": context.get("sample_id"),
+        "sample_batch": context.get("batch"),
+        "sample_role": context.get("role"),
+        "sample_structure": context.get("structure"),
+        "sample_process": context.get("process"),
+        "expected_outcome": context.get("expected_outcome"),
+        "comparison_group": context.get("comparison_group"),
         "accepted": bool(labels.get("accepted", False)),
         "quality": labels.get("quality"),
         "confidence": labels.get("confidence"),
@@ -197,6 +207,9 @@ def list_record_summaries(record_dir: str | Path = DEFAULT_RECORD_DIR) -> list[d
                 "quality": row.get("quality"),
                 "confidence": row.get("confidence"),
                 "hypothesis": row.get("hypothesis"),
+                "sample_id": row.get("sample_id"),
+                "sample_role": row.get("sample_role"),
+                "comparison_group": row.get("comparison_group"),
                 "fit_strategy": row.get("fit_strategy"),
                 "m": row.get("m"),
                 "mean_error": row.get("mean_error"),

@@ -22,6 +22,7 @@ feature/ml-label  标记、数据集、推荐器和后续机器学习
 - `result/`
 - `ml/`
 - `docs/`
+- `ml/record_schema.py` 这类标记数据契约代码
 - `main.py`
 - `config.py`
 - `requirements.txt`
