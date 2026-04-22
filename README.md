@@ -45,6 +45,12 @@ python main.py --data path\to\data.xlsx --current-range AA82:AA182
 python -m ml.build_dataset
 ```
 
+导出离线数据回收包：
+
+```powershell
+python -m ml.export_package
+```
+
 ## 目录结构
 
 ```text
@@ -65,3 +71,4 @@ outputs/      旧版/命令行拟合输出，不建议改动
 - 实验上传数据、运行日志、旧输出结果不进入版本管理。
 - 机器学习先从标记记录和推荐器开始，再考虑训练模型。
 - 训练数据通过 `ml.build_dataset` 从人工标记记录生成，并保留 manifest 以便追溯。
+- 离线数据回收通过 `ml.export_package` 或 Web App 的 Export Data Package 完成。

@@ -26,6 +26,9 @@ Level 2 Flat export
 Level 3 Curated dataset
   从 Flat export 中筛选 accepted/good/acceptable 记录，加入 train/val/test split 和 manifest。
 
+Level 3.5 Offline data package
+  把候选记录 JSON、训练候选 CSV、manifest 打成 zip，用于离线回收。
+
 Level 4 Model artifact
   传统 ML 或神经网络训练得到的模型、指标和配置。
 ```
@@ -150,6 +153,41 @@ python -m ml.build_dataset
 ```powershell
 python -m ml.build_dataset --include-rejected
 ```
+
+导出离线数据回收包：
+
+```powershell
+python -m ml.export_package
+```
+
+包含 rejected/poor 记录的回收包：
+
+```powershell
+python -m ml.export_package --include-rejected
+```
+
+Web App 里也可以点击 `Export Data Package`，生成并下载同样的 zip。
+
+## 离线回收流程
+
+发布版本不需要联网服务器。推荐流程：
+
+```text
+用户本地拟合并保存 accepted records
+-> 用户点击 Export Data Package
+-> 用户把 zip 发给你
+-> 你集中合并 package
+-> 你清洗、审查、训练模型
+-> 下一版 App 打包模型文件
+```
+
+回收包默认只包含训练候选记录：
+
+```text
+accepted = true OR quality in good/acceptable
+```
+
+如果你要训练风险识别模型，再要求用户导出 `--include-rejected` 包，或者在界面上增加对应选项。
 
 ## 验收标准
 

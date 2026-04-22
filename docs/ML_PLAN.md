@@ -36,6 +36,12 @@ Web App 也会把 rule-based `advice` 保存到拟合结果中。它不是机器
 python -m ml.build_dataset
 ```
 
+离线回收数据包：
+
+```powershell
+python -m ml.export_package
+```
+
 ## 第二阶段：传统机器学习
 
 当 accepted 记录达到几十到几百条后，可以先尝试：

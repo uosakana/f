@@ -491,6 +491,46 @@ async function exportRecordsDataset() {
   }
 }
 
+function filenameFromDisposition(disposition, fallback) {
+  const match = /filename="?([^";]+)"?/i.exec(disposition || "");
+  return match ? match[1] : fallback;
+}
+
+async function downloadBlob(url, fallbackName) {
+  const response = await fetch(url);
+  if (!response.ok) {
+    let message = "Download failed.";
+    try {
+      const payload = await response.json();
+      message = payload.detail || payload.error || message;
+    } catch {
+      message = await response.text();
+    }
+    throw new Error(message);
+  }
+  const blob = await response.blob();
+  const link = document.createElement("a");
+  const objectUrl = URL.createObjectURL(blob);
+  link.href = objectUrl;
+  link.download = filenameFromDisposition(response.headers.get("content-disposition"), fallbackName);
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objectUrl);
+}
+
+async function exportDataPackage() {
+  $("exportPackageBtn").disabled = true;
+  setStatus("Building offline data package...");
+  try {
+    await downloadBlob("/api/records/package", "jv_fit_records.zip");
+    $("recordsSummary").textContent = "Offline data package export started.";
+    setStatus("Offline data package ready.");
+  } finally {
+    $("exportPackageBtn").disabled = false;
+  }
+}
+
 function renderRecommendation(payload) {
   if (payload.status !== "ready" || !payload.recommendation) {
     $("recommendationBox").textContent = payload.message || "No recommendation available.";
@@ -1096,6 +1136,7 @@ function bindEvents() {
   $("saveRecordBtn").addEventListener("click", () => saveCurrentRecord().catch(showError));
   $("refreshRecordsBtn").addEventListener("click", () => refreshRecords().catch(showError));
   $("exportDatasetBtn").addEventListener("click", () => exportRecordsDataset().catch(showError));
+  $("exportPackageBtn").addEventListener("click", () => exportDataPackage().catch(showError));
   $("recommendBtn").addEventListener("click", () => recommendFromRecords().catch(showError));
   $("setScaleCenterBtn").addEventListener("click", () => {
     try {

@@ -14,6 +14,7 @@ env/
 app_data/uploads/
 app_data/datasets/
 app_data/records/
+app_data/packages/
 app_data/*.log
 
 # Generated fitting outputs

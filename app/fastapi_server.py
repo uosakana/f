@@ -25,6 +25,7 @@ from data_io import DataSelection, inspect_file, load_dataset
 from fit.core import clone_config, evaluate_params
 from fit.workflow import AnalysisOptions, run_analysis
 from ml.recommender import recommend_from_records
+from ml.package_export import build_offline_data_package
 from ml.record_features import export_records_dataset, list_record_summaries
 
 
@@ -203,6 +204,19 @@ async def export_records_endpoint():
     try:
         path, count = export_records_dataset()
         return {"ok": True, "dataset_path": str(path), "record_count": count}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/records/package")
+async def export_records_package_endpoint(include_rejected: bool = False):
+    try:
+        path, _manifest = build_offline_data_package(include_rejected=include_rejected, app_version=app.version)
+        return FileResponse(
+            path,
+            media_type="application/zip",
+            filename=path.name,
+        )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
