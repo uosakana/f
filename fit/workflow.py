@@ -13,6 +13,7 @@ from fit.core import (
     scan_m_values,
 )
 from fit.strategy import FitStrategyOptions, run_fit_strategy
+from fit.advice import build_fit_advice
 
 
 DEFAULT_M_VALUES = (1.8, 2.0, 2.4, 2.8, 3.2)
@@ -42,6 +43,7 @@ class AnalysisResult:
     m_scan: list[FitResult] = field(default_factory=list)
     model_comparison: list[ModelFitResult] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    advice: list[dict] = field(default_factory=list)
     config: Config | None = None
     params_meta: dict | None = None
 
@@ -211,4 +213,5 @@ def run_analysis(
         )
 
     result.notes = interpret_analysis(result)
+    result.advice = build_fit_advice(result.fit, result.model_comparison, result.m_scan) if result.fit is not None else []
     return result

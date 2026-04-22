@@ -28,6 +28,8 @@
 
 当前 Web App 保存的记录使用 `schema_version=2`。字段说明见 `docs/LABEL_SCHEMA.md`。
 
+Web App 也会把 rule-based `advice` 保存到拟合结果中。它不是机器学习输出，而是后续训练数据的一部分：以后可以学习“什么样的曲线/诊断对应什么样的下一步策略”。
+
 ## 第二阶段：传统机器学习
 
 当 accepted 记录达到几十到几百条后，可以先尝试：

@@ -651,6 +651,7 @@ function renderResult(result, options = {}) {
   }
 
   renderNotes(result.notes);
+  renderAdvice(result.advice);
   renderRegionStats(fit.diagnostics?.region_stats);
   renderScanTable(scan);
   renderModelTable(result.model_comparison || []);
@@ -679,6 +680,26 @@ function renderNotes(notes) {
     return;
   }
   list.innerHTML = notes.map((note) => `<li>${escapeHtml(note)}</li>`).join("");
+}
+
+function renderAdvice(items) {
+  const list = $("adviceList");
+  if (!items || items.length === 0) {
+    list.innerHTML = `
+      <div class="advice-item">
+        <strong>No advice.</strong>
+        <span>No strategy suggestion was generated.</span>
+      </div>
+    `;
+    return;
+  }
+  list.innerHTML = items.map((item) => `
+    <div class="advice-item ${escapeHtml(item.level || "info")}">
+      <strong>${escapeHtml(item.title || "Advice")}</strong>
+      <span>${escapeHtml(item.detail || "")}</span>
+      <em>${escapeHtml(item.action || "")}</em>
+    </div>
+  `).join("");
 }
 
 function renderScanTable(rows) {

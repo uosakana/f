@@ -17,7 +17,9 @@ import cgi
 import numpy as np
 
 from data_io import DataSelection, inspect_file, load_dataset
+from fit.advice import build_fit_advice
 from fit.workflow import AnalysisOptions, run_analysis
+from ml.record_schema import normalize_record_payload
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -86,6 +88,7 @@ def _serialize_fit(result) -> dict[str, Any]:
     fit = result.fit
     payload: dict[str, Any] = {
         "notes": result.notes,
+        "advice": build_fit_advice(result.fit, result.model_comparison, result.m_scan) if result.fit is not None else [],
         "m_scan": [
             {
                 "m": item.m,
@@ -280,12 +283,11 @@ class AppHandler(BaseHTTPRequestHandler):
         RECORD_DIR.mkdir(parents=True, exist_ok=True)
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         record_id = uuid.uuid4().hex[:8]
-        record = {
-            **payload,
-            "schema_version": 1,
-            "record_id": record_id,
-            "saved_at": datetime.now().isoformat(timespec="seconds"),
-        }
+        record = normalize_record_payload(
+            payload,
+            record_id=record_id,
+            saved_at=datetime.now().isoformat(timespec="seconds"),
+        )
         path = RECORD_DIR / f"fit_record_{timestamp}_{record_id}.json"
         path.write_text(json.dumps(record, default=_json_default, ensure_ascii=False, indent=2), encoding="utf-8")
         self._send_json({"ok": True, "record_path": str(path)})

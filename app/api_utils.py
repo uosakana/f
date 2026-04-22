@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 
 from ml.record_schema import normalize_record_payload
+from fit.advice import build_fit_advice
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -125,6 +126,7 @@ def serialize_fit(result) -> dict[str, Any]:
     fit = result.fit
     payload: dict[str, Any] = {
         "notes": result.notes,
+        "advice": build_fit_advice(result.fit, result.model_comparison, result.m_scan) if result.fit is not None else [],
         "m_scan": [
             {
                 "m": item.m,
@@ -166,6 +168,7 @@ def fit_payload(dataset, fit, *, notes: list[str] | None = None) -> dict[str, An
     payload: dict[str, Any] = {
         "dataset": dataset.source,
         "notes": notes or [],
+        "advice": build_fit_advice(fit),
         "m_scan": [],
         "model_comparison": [],
         "fit": {

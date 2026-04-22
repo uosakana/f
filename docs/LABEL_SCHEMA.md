@@ -17,6 +17,7 @@ analysis_settings   拟合策略、m 扫描、区域权重
 manual_parameters   当前手动参数
 labels              人工判断和物理解释
 result              拟合结果、曲线、误差、诊断信息
+result.advice       rule-based 后拟合建议
 ```
 
 ## sample_context

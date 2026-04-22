@@ -129,8 +129,10 @@ def flatten_record(record: dict[str, Any]) -> dict[str, Any]:
     component = diagnostics.get("component_percent", {}) or {}
     m_scan = _get(record, "result.m_scan", []) or []
     models = _get(record, "result.model_comparison", []) or []
+    advice = _get(record, "result.advice", []) or []
     best_scan = m_scan[0] if m_scan else {}
     best_model = models[0] if models else {}
+    top_advice = advice[0] if advice else {}
 
     row: dict[str, Any] = {
         "record_id": record.get("record_id"),
@@ -180,6 +182,9 @@ def flatten_record(record: dict[str, Any]) -> dict[str, Any]:
         "negative_nonohmic_to_ohmic": _as_float(diagnostics.get("negative_leakage_nonohmic_to_ohmic")),
         "boundary_hit_count": len(diagnostics.get("boundary_hits") or []),
         "warning_count": len(diagnostics.get("warnings") or []),
+        "advice_count": len(advice),
+        "top_advice_level": top_advice.get("level"),
+        "top_advice_title": top_advice.get("title"),
         "best_scan_m": _as_float(best_scan.get("m")),
         "best_scan_mean_error": _as_float(_get(best_scan, "stats.mean")),
         "best_model_name": best_model.get("name"),
