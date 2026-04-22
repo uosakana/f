@@ -30,6 +30,12 @@
 
 Web App 也会把 rule-based `advice` 保存到拟合结果中。它不是机器学习输出，而是后续训练数据的一部分：以后可以学习“什么样的曲线/诊断对应什么样的下一步策略”。
 
+正式训练数据流程见 `docs/TRAINING_DATA_WORKFLOW.md`。构建训练候选集：
+
+```powershell
+python -m ml.build_dataset
+```
+
 ## 第二阶段：传统机器学习
 
 当 accepted 记录达到几十到几百条后，可以先尝试：

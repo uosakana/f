@@ -53,3 +53,5 @@ datasets/curated/
 ```
 
 这里只放经过筛选、脱敏、可复现实验意义明确的数据，而不是所有 Web App 运行记录。
+
+当前默认流程先把训练候选集输出到 `app_data/datasets/`，并生成 manifest。这个目录仍然属于本地运行数据，默认不进入 Git。
