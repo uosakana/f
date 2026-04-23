@@ -254,6 +254,7 @@ function buildForm(options = {}) {
   fd.append("voltage_step", String(voltage.step));
   fd.append("mode", "fit");
   fd.append("fit_strategy", $("fitStrategy").value);
+  fd.append("sweep_strategies", $("sweepStrategiesToggle").checked ? "true" : "false");
   fd.append("reverse_weight", $("reverseWeight").value);
   fd.append("near_zero_weight", $("nearZeroWeight").value);
   fd.append("forward_weight", $("forwardWeight").value);
@@ -377,6 +378,7 @@ function currentDataSelectionPayload() {
 function currentAnalysisSettingsPayload() {
   return {
     fit_strategy: $("fitStrategy").value,
+    sweep_strategies: $("sweepStrategiesToggle").checked,
     scan_m: $("scanMToggle").checked,
     use_best_m_after_scan: true,
     compare_models: $("compareModelsToggle").checked,
@@ -747,6 +749,7 @@ function renderResult(result, options = {}) {
   renderNotes(result.notes);
   renderAdvice(result.advice);
   renderRegionStats(fit.diagnostics?.region_stats);
+  renderStrategyTable(result.strategy_sweep || []);
   renderScanTable(scan);
   renderModelTable(result.model_comparison || []);
   if (options.markUnsaved !== false) {
@@ -817,6 +820,29 @@ function renderScanTable(rows) {
       <td>${formatSci(row.params[3])}</td>
     </tr>
   `).join("");
+}
+
+function renderStrategyTable(rows) {
+  const body = $("strategyRows");
+  if (!rows || rows.length === 0) {
+    body.innerHTML = '<tr><td colspan="8">No strategy sweep was run.</td></tr>';
+    return;
+  }
+  body.innerHTML = rows.map((row, idx) => {
+    const worst = row.region_stats?.worst_region || "--";
+    return `
+      <tr>
+        <td>${idx + 1}</td>
+        <td>${escapeHtml(row.preset || row.strategy || "--")}</td>
+        <td>${row.score == null ? "--" : Number(row.score).toFixed(2)}</td>
+        <td>${formatPct(row.stats?.mean)}</td>
+        <td>${formatPct(row.stats?.max)}</td>
+        <td>${escapeHtml(worst)}</td>
+        <td>${row.boundary_hit_count ?? 0}</td>
+        <td>${row.warning_count ?? 0}</td>
+      </tr>
+    `;
+  }).join("");
 }
 
 function renderModelTable(rows) {

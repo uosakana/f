@@ -25,9 +25,10 @@ from fit.optimization import (
 
 
 QUICK_GLOBAL = "quick_global"
+ROBUST_GLOBAL = "robust_global"
 WEIGHTED_REGIONS = "weighted_regions"
 STAGED_PHYSICAL = "staged_physical"
-STRATEGY_NAMES = {QUICK_GLOBAL, WEIGHTED_REGIONS, STAGED_PHYSICAL}
+STRATEGY_NAMES = {QUICK_GLOBAL, ROBUST_GLOBAL, WEIGHTED_REGIONS, STAGED_PHYSICAL}
 
 
 @dataclass
@@ -39,10 +40,66 @@ class FitStrategyOptions:
     high_forward_weight: float = 1.5
     near_zero_width: float = 0.05
     high_forward_threshold: float = 0.3
+    robust_loss: str = "soft_l1"
+    robust_f_scale: float = 1.0
+
+
+@dataclass(frozen=True)
+class StrategySweepSpec:
+    label: str
+    options: FitStrategyOptions
 
 
 def _as_vector(values) -> np.ndarray:
     return np.asarray(values, dtype=float).reshape(-1)
+
+
+def composite_fit_score(result: FitResult) -> tuple[float, dict[str, float]]:
+    stats = result.stats
+    diagnostics = result.diagnostics
+    region_stats = diagnostics.get("region_stats", {}) or {}
+    worst_region = region_stats.get("worst_region") if isinstance(region_stats, dict) else None
+    worst_mean = 0.0
+    if worst_region and isinstance(region_stats.get(worst_region), dict):
+        value = region_stats[worst_region].get("mean")
+        worst_mean = 0.0 if value is None else float(value)
+    boundary_penalty = 5.0 * len(diagnostics.get("boundary_hits") or [])
+    warning_penalty = 2.0 * len(diagnostics.get("warnings") or [])
+    terms = {
+        "mean_error": float(stats.get("mean", 0.0)),
+        "max_error_penalty": 0.10 * float(stats.get("max", 0.0)),
+        "worst_region_penalty": 0.25 * worst_mean,
+        "boundary_penalty": boundary_penalty,
+        "warning_penalty": warning_penalty,
+    }
+    return float(sum(terms.values())), terms
+
+
+def default_strategy_sweep_specs(base: FitStrategyOptions | None = None) -> list[StrategySweepSpec]:
+    base = base or FitStrategyOptions()
+    return [
+        StrategySweepSpec("quick_global", FitStrategyOptions(name=QUICK_GLOBAL)),
+        StrategySweepSpec("robust_global", FitStrategyOptions(name=ROBUST_GLOBAL)),
+        StrategySweepSpec(
+            "weighted_regions",
+            FitStrategyOptions(
+                name=WEIGHTED_REGIONS,
+                reverse_weight=base.reverse_weight,
+                near_zero_weight=base.near_zero_weight,
+                forward_weight=base.forward_weight,
+                high_forward_weight=base.high_forward_weight,
+            ),
+        ),
+        StrategySweepSpec(
+            "weighted_reverse",
+            FitStrategyOptions(name=WEIGHTED_REGIONS, reverse_weight=2.5, near_zero_weight=0.4, forward_weight=1.0, high_forward_weight=1.2),
+        ),
+        StrategySweepSpec(
+            "weighted_high_forward",
+            FitStrategyOptions(name=WEIGHTED_REGIONS, reverse_weight=1.2, near_zero_weight=0.4, forward_weight=1.0, high_forward_weight=2.5),
+        ),
+        StrategySweepSpec("staged_physical", FitStrategyOptions(name=STAGED_PHYSICAL)),
+    ]
 
 
 @contextlib.contextmanager
@@ -194,6 +251,41 @@ def _quick_global(
     return result
 
 
+def _robust_global(
+    voltage: np.ndarray,
+    current: np.ndarray,
+    config: Config,
+    params_meta: dict | None,
+    options: FitStrategyOptions,
+    verbose: bool,
+) -> FitResult:
+    cfg = clone_config(config)
+    cfg.optimization.staged_fallback = False
+    cfg.optimization.max_attempts = 1
+    cfg.optimization.max_retries = 0
+    cfg.optimization.least_squares_loss = options.robust_loss
+    cfg.optimization.loss_f_scale = max(1e-12, float(options.robust_f_scale))
+    result = run_fit(voltage, current, cfg, params_meta, verbose=verbose)
+    result.diagnostics["strategy"] = ROBUST_GLOBAL
+    result.diagnostics["robust_loss"] = cfg.optimization.least_squares_loss
+    result.diagnostics["loss_f_scale"] = cfg.optimization.loss_f_scale
+    result.diagnostics["region_weights"] = {
+        "reverse": 1.0,
+        "near_zero": 1.0,
+        "forward": 1.0,
+        "high_forward": 1.0,
+    }
+    result.diagnostics["region_stats"] = region_error_stats(
+        voltage,
+        current,
+        result.fit_results["JD"],
+        result.config,
+        FitStrategyOptions(name=ROBUST_GLOBAL, reverse_weight=1.0, near_zero_weight=1.0, forward_weight=1.0, high_forward_weight=1.0),
+    )
+    result.fit_results["diagnostics"] = result.diagnostics
+    return result
+
+
 def _weighted_regions(
     voltage: np.ndarray,
     current: np.ndarray,
@@ -274,8 +366,36 @@ def run_fit_strategy(
 
     if opts.name == QUICK_GLOBAL:
         return _quick_global(voltage, current, cfg, params_meta, opts, verbose)
+    if opts.name == ROBUST_GLOBAL:
+        return _robust_global(voltage, current, cfg, params_meta, opts, verbose)
     if opts.name == WEIGHTED_REGIONS:
         return _weighted_regions(voltage, current, cfg, params_meta, opts, verbose)
     if opts.name == STAGED_PHYSICAL:
         return _staged_physical(voltage, current, cfg, params_meta, opts, verbose)
     raise ValueError(f"Unknown fit strategy: {opts.name!r}")
+
+
+def run_strategy_sweep(
+    data_v: np.ndarray,
+    data_jd: np.ndarray,
+    config: Config | None = None,
+    params_meta: dict | None = None,
+    base_options: FitStrategyOptions | None = None,
+    *,
+    verbose: bool = False,
+) -> list[FitResult]:
+    voltage = _as_vector(data_v)
+    current = _as_vector(data_jd)
+    cfg = clone_config(config)
+    base_meta = _prepare_meta(voltage, current, cfg, params_meta, verbose)
+    results: list[FitResult] = []
+    for spec in default_strategy_sweep_specs(base_options):
+        meta = _copy_params_meta(base_meta)
+        fit = run_fit_strategy(voltage, current, cfg, meta, spec.options, verbose=verbose)
+        score, terms = composite_fit_score(fit)
+        fit.diagnostics["strategy_preset"] = spec.label
+        fit.diagnostics["composite_score"] = score
+        fit.diagnostics["score_terms"] = terms
+        fit.fit_results["diagnostics"] = fit.diagnostics
+        results.append(fit)
+    return sorted(results, key=lambda item: (item.diagnostics.get("composite_score", np.inf), item.stats["mean"], item.stats["max"]))

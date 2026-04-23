@@ -83,6 +83,7 @@
             <span>Fit strategy</span>
             <select id="fitStrategy">
               <option value="quick_global">Quick Global</option>
+              <option value="robust_global">Robust Global</option>
               <option value="weighted_regions">Weighted Regions</option>
               <option value="staged_physical">Staged Physical</option>
             </select>
@@ -95,6 +96,10 @@
             <label class="toggle-row">
               <input id="compareModelsToggle" type="checkbox" />
               <span>Compare leakage models</span>
+            </label>
+            <label class="toggle-row">
+              <input id="sweepStrategiesToggle" type="checkbox" />
+              <span>Sweep strategies and use best</span>
             </label>
           </div>
           <label class="field">
@@ -121,6 +126,7 @@
           </div>
           <div class="mode-help">
             <p><strong>Quick Global</strong> runs a fast fit on the selected voltage window.</p>
+            <p><strong>Robust Global</strong> reduces outlier dominance with soft-L1 loss.</p>
             <p><strong>Weighted Regions</strong> changes the loss balance across voltage regions.</p>
             <p><strong>Staged Physical</strong> estimates leakage first, then diode/series terms.</p>
           </div>
@@ -156,6 +162,7 @@
           <div class="tabs" role="tablist" aria-label="Result views">
             <button class="tab active" data-view="fit" type="button">Fit Curves</button>
             <button class="tab" data-view="error" type="button">Error</button>
+            <button class="tab" data-view="strategies" type="button">Strategies</button>
             <button class="tab" data-view="scan" type="button">m Scan</button>
             <button class="tab" data-view="models" type="button">Models</button>
           </div>
@@ -171,6 +178,14 @@
           </div>
           <div class="view" id="view-error">
             <canvas id="errorCanvas" width="960" height="520"></canvas>
+          </div>
+          <div class="view" id="view-strategies">
+            <table class="result-table">
+              <thead>
+                <tr><th>Rank</th><th>Preset</th><th>Score</th><th>Mean</th><th>Max</th><th>Worst</th><th>Bounds</th><th>Warnings</th></tr>
+              </thead>
+              <tbody id="strategyRows"></tbody>
+            </table>
           </div>
           <div class="view" id="view-scan">
             <table class="result-table">

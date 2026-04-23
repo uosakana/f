@@ -88,13 +88,18 @@ def _least_squares(
     ub: np.ndarray,
     max_nfev: int,
     tol: float,
+    optcfg=None,
 ):
     start = np.clip(_as_vector(start), lb, ub)
+    loss = getattr(optcfg, "least_squares_loss", "linear") if optcfg is not None else "linear"
+    f_scale = float(getattr(optcfg, "loss_f_scale", 1.0)) if optcfg is not None else 1.0
     return least_squares(
         fun,
         x0=start,
         bounds=(lb, ub),
         method="trf",
+        loss=loss,
+        f_scale=f_scale,
         ftol=tol,
         xtol=tol,
         gtol=tol,
@@ -128,7 +133,7 @@ def run_with_multistart(
     best_resnorm = np.inf
     for start in starts:
         try:
-            result = _least_squares(fun, start, lb, ub, max_nfev=max_nfev, tol=tol)
+            result = _least_squares(fun, start, lb, ub, max_nfev=max_nfev, tol=tol, optcfg=optcfg)
         except Exception:
             continue
         resnorm = 2.0 * result.cost
@@ -312,7 +317,7 @@ def _final_pass(
     stats_lm = _stats(data_v, data_jd, jd_lm, config)
 
     print("\nStage 4: local refinement from the best full-region result...")
-    refine = _least_squares(fun, x_lm, lb, ub, max_nfev=max_nfev, tol=min(tol, 1e-12))
+    refine = _least_squares(fun, x_lm, lb, ub, max_nfev=max_nfev, tol=min(tol, 1e-12), optcfg=config.optimization)
     if refine.success:
         x_tr = refine.x
         resnorm_tr = 2.0 * refine.cost

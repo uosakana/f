@@ -127,6 +127,21 @@ def serialize_fit(result) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "notes": result.notes,
         "advice": build_fit_advice(result.fit, result.model_comparison, result.m_scan) if result.fit is not None else [],
+        "strategy_sweep": [
+            {
+                "preset": item.diagnostics.get("strategy_preset") or item.diagnostics.get("strategy"),
+                "strategy": item.diagnostics.get("strategy"),
+                "score": item.diagnostics.get("composite_score"),
+                "score_terms": item.diagnostics.get("score_terms", {}),
+                "m": item.m,
+                "params": item.params,
+                "stats": item.stats,
+                "region_stats": item.diagnostics.get("region_stats", {}),
+                "boundary_hit_count": len(item.diagnostics.get("boundary_hits") or []),
+                "warning_count": len(item.diagnostics.get("warnings") or []),
+            }
+            for item in getattr(result, "strategy_sweep", [])
+        ],
         "m_scan": [
             {
                 "m": item.m,

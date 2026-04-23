@@ -11,8 +11,12 @@
   - 手动调整 `J0`、`Rs`、`Rsh`、`k`、`m`。
 - 增加拟合策略：
   - Quick Global：快速全局拟合。
+  - Robust Global：使用 soft-L1 鲁棒损失降低异常点支配。
   - Weighted Regions：反偏、近零、正偏、高正偏分区加权。
   - Staged Physical：先局部物理约束，再全局微调。
+- 增加策略 sweep：
+  - 自动比较 quick、robust、weighted、staged 等候选策略。
+  - 使用综合 score 排序并将最佳候选作为最终结果。
 - 增加拟合后策略建议：
   - 根据分区误差、边界命中、漏电分量、m 扫描和模型比较给出下一步建议。
 - 增加标记记录与推荐器雏形：

@@ -74,6 +74,7 @@ async def analyze_endpoint(
     voltage_step: float = Form(default=0.01),
     mode: str = Form(default="fit"),
     fit_strategy: str = Form(default="quick_global"),
+    sweep_strategies: bool = Form(default=False),
     reverse_weight: float = Form(default=1.5),
     near_zero_weight: float = Form(default=0.5),
     forward_weight: float = Form(default=1.0),
@@ -116,6 +117,7 @@ async def analyze_endpoint(
         options = AnalysisOptions(
             run_fit=True,
             fit_strategy=fit_strategy,
+            sweep_strategies=sweep_strategies,
             reverse_weight=reverse_weight,
             near_zero_weight=near_zero_weight,
             forward_weight=forward_weight,

@@ -27,7 +27,7 @@ EVIDENCE_VALUES = (
     "device_structure",
 )
 SAMPLE_ROLE_VALUES = ("unknown", "reference", "control", "treatment", "target")
-FIT_STRATEGY_VALUES = ("quick_global", "weighted_regions", "staged_physical")
+FIT_STRATEGY_VALUES = ("quick_global", "robust_global", "weighted_regions", "staged_physical")
 
 
 def _clean_text(value: Any, *, max_len: int = 500) -> str:

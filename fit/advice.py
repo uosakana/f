@@ -77,7 +77,7 @@ def build_fit_advice(result: Any, model_comparison: list[Any] | None = None, m_s
                 "warning",
                 "Fit error is still high",
                 f"Mean error is {mean_error:.2f}% and max error is {max_error:.2f}%.",
-                "Do not treat the fitted leakage components as strong physical evidence until a better strategy or window is tested.",
+                "Try Robust Global or Sweep Strategies before treating fitted leakage components as strong physical evidence.",
             )
         )
 

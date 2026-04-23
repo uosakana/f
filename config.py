@@ -36,6 +36,8 @@ class OptimizationConfig:
     multistart_points: int = 10
     method: str = "multistart"
     use_log_parameters: bool = True
+    least_squares_loss: str = "linear"
+    loss_f_scale: float = 1.0
     staged_fallback: bool = True
     target_rel_error: float = 3.0
     target_max_error: float = 5.0

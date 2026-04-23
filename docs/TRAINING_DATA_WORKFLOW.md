@@ -82,7 +82,7 @@ hypothesis 不为 none，除非它是明确的负样本
 ```text
 Task A: fit_strategy classification
   输入：曲线统计特征、初始拟合诊断、样品上下文
-  输出：quick_global / weighted_regions / staged_physical
+  输出：quick_global / robust_global / weighted_regions / staged_physical
 
 Task B: m recommendation
   输入：曲线统计特征、分区误差、历史 best m

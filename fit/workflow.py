@@ -12,7 +12,7 @@ from fit.core import (
     compare_models as compare_model_specs,
     scan_m_values,
 )
-from fit.strategy import FitStrategyOptions, run_fit_strategy
+from fit.strategy import FitStrategyOptions, run_fit_strategy, run_strategy_sweep
 from fit.advice import build_fit_advice
 
 
@@ -23,6 +23,7 @@ DEFAULT_M_VALUES = (1.8, 2.0, 2.4, 2.8, 3.2)
 class AnalysisOptions:
     run_fit: bool = True
     fit_strategy: str = "quick_global"
+    sweep_strategies: bool = False
     reverse_weight: float = 1.5
     near_zero_weight: float = 0.5
     forward_weight: float = 1.0
@@ -40,6 +41,7 @@ class AnalysisOptions:
 @dataclass
 class AnalysisResult:
     fit: FitResult | None = None
+    strategy_sweep: list[FitResult] = field(default_factory=list)
     m_scan: list[FitResult] = field(default_factory=list)
     model_comparison: list[ModelFitResult] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
@@ -115,6 +117,15 @@ def interpret_analysis(result: AnalysisResult) -> list[str]:
         if worst_region:
             notes.append(f"Worst voltage region by mean error: {worst_region}.")
 
+    if result.strategy_sweep:
+        best = result.strategy_sweep[0]
+        preset = best.diagnostics.get("strategy_preset") or best.diagnostics.get("strategy")
+        score = best.diagnostics.get("composite_score")
+        if score is not None:
+            notes.append(f"Best strategy sweep candidate is {preset} with composite score {float(score):.2f}.")
+        else:
+            notes.append(f"Best strategy sweep candidate is {preset}.")
+
     if result.m_scan:
         best_m = result.m_scan[0]
         reference = result.fit
@@ -159,7 +170,20 @@ def run_analysis(
     result = AnalysisResult(config=cfg, params_meta=params_meta)
 
     fit_result: FitResult | None = None
-    if opts.run_fit and opts.scan_m:
+    if opts.run_fit and opts.sweep_strategies:
+        result.strategy_sweep = run_strategy_sweep(
+            data_v,
+            data_jd,
+            cfg,
+            params_meta,
+            _strategy_options(opts),
+            verbose=opts.fit_verbose,
+        )
+        fit_result = result.strategy_sweep[0]
+        result.fit = fit_result
+        result.config = fit_result.config
+        result.params_meta = fit_result.params_meta
+    elif opts.run_fit and opts.scan_m:
         result.m_scan = _scan_m_with_strategy(data_v, data_jd, opts, cfg, params_meta)
         best_scan = result.m_scan[0]
         final_config = clone_config(cfg, m=best_scan.m)
@@ -191,7 +215,7 @@ def run_analysis(
     analysis_meta = _meta_with_start(params_meta, fit_result)
     analysis_config = result.config or cfg
 
-    if opts.scan_m and not result.m_scan:
+    if opts.scan_m and not result.m_scan and not opts.sweep_strategies:
         result.m_scan = scan_m_values(
             data_v,
             data_jd,
