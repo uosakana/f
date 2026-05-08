@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import uvicorn
-from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -20,8 +20,10 @@ from app.api_utils import (
     save_record,
     save_upload,
     serialize_file_info,
+    serialize_grid_window,
 )
-from data_io import DataSelection, inspect_file, load_dataset
+from app.local_assistant import answer_local_assistant
+from data_io import DataSelection, inspect_file, load_dataset, read_grid_window
 from fit.core import clone_config, evaluate_params
 from fit.workflow import AnalysisOptions, run_analysis
 from ml.recommender import recommend_from_records
@@ -34,9 +36,24 @@ app = FastAPI(title="Dark Current Fitting Workbench", version="0.1.0")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
+@app.middleware("http")
+async def no_cache_static_assets(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-store, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+    return response
+
+
 @app.get("/")
 def index() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html")
+    return FileResponse(
+        STATIC_DIR / "index.html",
+        headers={
+            "Cache-Control": "no-store, max-age=0",
+            "Pragma": "no-cache",
+        },
+    )
 
 
 @app.post("/api/inspect")
@@ -131,6 +148,32 @@ async def analyze_endpoint(
         )
         analysis = run_analysis(dataset.data_v, dataset.data_jd, options, config=config, params_meta=params_meta)
         return {"ok": True, "result": analysis_payload(dataset, analysis)}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/grid")
+async def grid_endpoint(
+    upload_id: str,
+    sheet_name: str = "",
+    row_offset: int = 0,
+    col_offset: int = 0,
+    row_count: int = 500,
+    col_count: int = 120,
+):
+    try:
+        file_path = UPLOADS.get(upload_id)
+        if file_path is None:
+            raise ValueError("Upload and inspect a file before opening the data grid.")
+        window = read_grid_window(
+            file_path,
+            sheet_name=none_if_blank(sheet_name),
+            row_offset=row_offset,
+            col_offset=col_offset,
+            row_count=row_count,
+            col_count=col_count,
+        )
+        return {"ok": True, "grid": serialize_grid_window(window)}
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -248,6 +291,19 @@ async def ml_recommend_endpoint(payload: dict = Body(...)):
         if not payload.get("result"):
             raise ValueError("ML recommendation payload must include a fitting result.")
         return predict_with_local_models(payload)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/assistant/chat")
+async def assistant_chat_endpoint(payload: dict = Body(...)):
+    try:
+        result = payload.get("result")
+        if not result:
+            raise ValueError("Assistant payload must include a fitting result.")
+        question = str(payload.get("question") or "").strip()
+        history = payload.get("history") or []
+        return {"ok": True, **answer_local_assistant(question, result, history)}
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

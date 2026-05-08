@@ -26,8 +26,33 @@ EVIDENCE_VALUES = (
     "reference_comparison",
     "device_structure",
 )
+ACCEPT_REASON_VALUES = (
+    "global_error_ok",
+    "reverse_region_ok",
+    "forward_region_ok",
+    "high_forward_region_ok",
+    "visual_fit_ok",
+    "parameter_plausible",
+)
+MAIN_ISSUE_VALUES = (
+    "none",
+    "reverse_mismatch",
+    "forward_mismatch",
+    "high_forward_mismatch",
+    "boundary_hit",
+    "parameter_coupling",
+    "wrong_model",
+    "other",
+)
+NEXT_ACTION_VALUES = (
+    "rerun_m_scan",
+    "retry_weighted",
+    "manual_refit_needed",
+    "collect_more_evidence",
+    "reject_for_training",
+)
 SAMPLE_ROLE_VALUES = ("unknown", "reference", "control", "treatment", "target")
-FIT_STRATEGY_VALUES = ("quick_global", "robust_global", "weighted_regions", "staged_physical")
+FIT_STRATEGY_VALUES = ("auto", "quick_global", "robust_global", "weighted_regions", "staged_physical", "continuation_fit")
 
 
 def _clean_text(value: Any, *, max_len: int = 500) -> str:
@@ -87,10 +112,14 @@ def normalize_labels(raw: dict[str, Any] | None) -> dict[str, Any]:
     labels = raw or {}
     return {
         "accepted": _bool(labels.get("accepted")),
+        "manual_adjusted": _bool(labels.get("manual_adjusted")),
         "quality": _choice(labels.get("quality"), QUALITY_VALUES, "acceptable"),
         "confidence": _choice(labels.get("confidence"), CONFIDENCE_VALUES, "medium"),
         "hypothesis": _choice(labels.get("hypothesis"), HYPOTHESIS_VALUES, "none"),
         "external_evidence": _text_list(labels.get("external_evidence"), EVIDENCE_VALUES),
+        "accept_reasons": _text_list(labels.get("accept_reasons"), ACCEPT_REASON_VALUES),
+        "main_issue": _choice(labels.get("main_issue"), MAIN_ISSUE_VALUES, "none"),
+        "next_actions": _text_list(labels.get("next_actions"), NEXT_ACTION_VALUES),
         "notes": _clean_text(labels.get("notes"), max_len=3000),
     }
 
@@ -144,6 +173,7 @@ def normalize_record_payload(
         "sample_context": normalize_sample_context(payload.get("sample_context")),
         "analysis_settings": normalize_analysis_settings(payload.get("analysis_settings")),
         "manual_parameters": payload.get("manual_parameters") or {},
+        "manual_history": payload.get("manual_history") or [],
         "labels": normalize_labels(payload.get("labels")),
         "result": payload.get("result") or {},
     }

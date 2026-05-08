@@ -122,6 +122,18 @@ def serialize_file_info(info) -> dict[str, Any]:
     }
 
 
+def serialize_grid_window(window) -> dict[str, Any]:
+    return {
+        "path": str(window.path),
+        "suffix": window.suffix,
+        "sheet_name": window.sheet_name,
+        "shape": window.shape,
+        "row_offset": window.row_offset,
+        "col_offset": window.col_offset,
+        "rows": window.rows,
+    }
+
+
 def serialize_fit(result) -> dict[str, Any]:
     fit = result.fit
     payload: dict[str, Any] = {
