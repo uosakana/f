@@ -2,25 +2,51 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 import numpy as np
 
-from ml.record_schema import normalize_record_payload
+from ml.record_schema import component_series_is_complete, normalize_record_payload
 from fit.advice import build_fit_advice
+from fit.parameter_schema import (
+    DEFAULT_M_VALUES,
+    DEFAULT_N_VALUES,
+    fit_contract_payload,
+    manual_capability_payload,
+    model_context_payload,
+    parameter_schema_payload,
+    params_meta_from_values,
+)
 
 
-ROOT = Path(__file__).resolve().parents[1]
-STATIC_DIR = ROOT / "app" / "static"
-UPLOAD_DIR = ROOT / "app_data" / "uploads"
-RECORD_DIR = ROOT / "app_data" / "records"
+if getattr(sys, "frozen", False):
+    RESOURCE_ROOT = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+    RUNTIME_ROOT = Path(sys.executable).resolve().parent
+else:
+    RESOURCE_ROOT = Path(__file__).resolve().parents[1]
+    RUNTIME_ROOT = RESOURCE_ROOT
+
+ROOT = RUNTIME_ROOT
+STATIC_DIR = RESOURCE_ROOT / "app" / "static"
+UPLOAD_DIR = RUNTIME_ROOT / "app_data" / "uploads"
+RECORD_DIR = RUNTIME_ROOT / "app_data" / "records"
 UPLOADS: dict[str, Path] = {}
-PARAM_LB = np.array([1e-12, 1e1, 1e5, 1e-10], dtype=float)
-PARAM_UB = np.array([1e-6, 1e4, 1e10, 1e-5], dtype=float)
-PARAM_SCALE = np.array([1e-9, 1e3, 1e7, 1e-8], dtype=float)
+
+
+class FitResultPayload(TypedDict, total=False):
+    schema_version: int
+    dataset: dict[str, Any]
+    fit: dict[str, Any] | None
+    series: dict[str, Any]
+    diagnostics: dict[str, Any]
+    model_context: dict[str, Any]
+    parameter_schema: dict[str, Any]
+    manual_capability: dict[str, Any]
+    evaluator_kind: str
 
 
 def safe_name(name: str | None) -> str:
@@ -46,6 +72,8 @@ def save_record(payload: dict[str, Any]) -> Path:
     record = json_compatible(
         normalize_record_payload(payload, record_id=record_id, saved_at=saved_at)
     )
+    if not component_series_is_complete(record.get("component_series")):
+        raise ValueError("Training record must include voltage, measured, fitted, diode, ohmic, and non-ohmic series.")
     path = RECORD_DIR / f"fit_record_{timestamp}_{record_id}.json"
     path.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
     return path
@@ -61,8 +89,21 @@ def none_if_blank(value: str | None) -> str | None:
 def parse_m_values(raw: str | None) -> tuple[float, ...]:
     values = [part.strip() for part in re.split(r"[,;\s]+", raw or "") if part.strip()]
     if not values:
-        return (1.8, 2.0, 2.4, 2.8, 3.2)
-    return tuple(float(value) for value in values)
+        return DEFAULT_M_VALUES
+    parsed = tuple(float(value) for value in values)
+    if any(value <= 0.0 for value in parsed):
+        raise ValueError("m_values must be positive.")
+    return parsed
+
+
+def parse_n_values(raw: str | None) -> tuple[float, ...]:
+    values = [part.strip() for part in re.split(r"[,;\s]+", raw or "") if part.strip()]
+    if not values:
+        return DEFAULT_N_VALUES
+    parsed = tuple(float(value) for value in values)
+    if any(value <= 0.0 for value in parsed):
+        raise ValueError("n_values must be positive.")
+    return parsed
 
 
 def optional_float(raw: str | float | None) -> float | None:
@@ -85,23 +126,13 @@ def parse_params(j0: str, rs: str, rsh: str, k: str) -> np.ndarray:
     return values
 
 
-def params_meta_from_values(params: np.ndarray) -> dict[str, np.ndarray]:
-    values = np.asarray(params, dtype=float).reshape(-1)
-    if values.size != 4:
-        raise ValueError("Expected four parameters: J0, Rs, Rsh, k.")
-    return {
-        "x0": np.clip(values, PARAM_LB, PARAM_UB),
-        "lb": PARAM_LB.copy(),
-        "ub": PARAM_UB.copy(),
-        "scale_factors": PARAM_SCALE.copy(),
-    }
-
-
 def json_compatible(value: Any) -> Any:
     if isinstance(value, np.ndarray):
         return value.tolist()
     if isinstance(value, np.generic):
-        return value.item()
+        return json_compatible(value.item())
+    if isinstance(value, float) and not np.isfinite(value):
+        return None
     if isinstance(value, dict):
         return {key: json_compatible(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
@@ -134,8 +165,61 @@ def serialize_grid_window(window) -> dict[str, Any]:
     }
 
 
+def dataset_import_notes(source: dict[str, Any]) -> list[str]:
+    notes: list[str] = []
+    voltage = source.get("voltage_inference") or {}
+    if voltage.get("action") == "inferred_excel_column":
+        notes.append(f"Voltage range was auto-detected as {voltage.get('voltage_range')}.")
+    elif voltage.get("action") == "generated":
+        notes.append("No voltage column was auto-detected; generated voltage settings were used.")
+
+    sign = source.get("current_sign_convention") or {}
+    action = sign.get("action")
+    if action in {"flip_all", "reverse_magnitude_to_negative", "forward_magnitude_to_positive", "signed_by_voltage"}:
+        notes.append(sign.get("message") or "Current signs were normalized to the internal signed-current convention.")
+    elif action == "ambiguous":
+        notes.append("Current sign pattern was ambiguous, so imported current signs were left unchanged.")
+    return notes
+
+
+def serialize_model_fit(item) -> dict[str, Any]:
+    diagnostics = item.diagnostics
+    return {
+        "name": item.spec.name,
+        "stage": item.spec.stage,
+        "category": item.spec.category,
+        "report_role": item.spec.report_role,
+        "description": item.spec.description,
+        "params": item.params,
+        "stats": item.stats,
+        "aic": item.aic,
+        "bic": item.bic,
+        "free_parameter_count": item.free_parameter_count,
+        "is_recommended_baseline": bool(diagnostics.get("selected_for_baseline")),
+        "recommended_baseline_stage": diagnostics.get("recommended_baseline_stage"),
+        "diagnostics": diagnostics,
+    }
+
+
 def serialize_fit(result) -> dict[str, Any]:
     fit = result.fit
+    model_rows = [serialize_model_fit(item) for item in result.model_comparison]
+    recommended_baseline = next((row for row in model_rows if row.get("is_recommended_baseline")), None)
+    model_selection = None
+    if recommended_baseline:
+        model_selection = (recommended_baseline.get("diagnostics") or {}).get("model_selection")
+    if model_selection is None:
+        model_selection = next(
+            (
+                (row.get("diagnostics") or {}).get("model_selection")
+                for row in model_rows
+                if isinstance((row.get("diagnostics") or {}).get("model_selection"), dict)
+            ),
+            None,
+        )
+    diagnostic_ablations = [
+        row for row in model_rows if row.get("category") == "diagnostic_ablation"
+    ]
     payload: dict[str, Any] = {
         "notes": result.notes,
         "advice": build_fit_advice(result.fit, result.model_comparison, result.m_scan) if result.fit is not None else [],
@@ -156,6 +240,7 @@ def serialize_fit(result) -> dict[str, Any]:
         ],
         "m_scan": [
             {
+                "n": item.n,
                 "m": item.m,
                 "params": item.params,
                 "stats": item.stats,
@@ -163,25 +248,18 @@ def serialize_fit(result) -> dict[str, Any]:
             }
             for item in result.m_scan
         ],
-        "model_comparison": [
-            {
-                "name": item.spec.name,
-                "description": item.spec.description,
-                "params": item.params,
-                "stats": item.stats,
-                "aic": item.aic,
-                "bic": item.bic,
-                "free_parameter_count": item.free_parameter_count,
-                "diagnostics": item.diagnostics,
-            }
-            for item in result.model_comparison
-        ],
+        "model_comparison": model_rows,
+        "model_selection": model_selection,
+        "recommended_baseline_model": recommended_baseline,
+        "diagnostic_ablation_models": diagnostic_ablations,
+        "post_fit_models": getattr(result, "post_fit_models", []),
     }
     if fit is None:
         payload["fit"] = None
         return payload
 
     payload["fit"] = {
+        "n": fit.n,
         "m": fit.m,
         "params": fit.params,
         "stats": fit.stats,
@@ -191,38 +269,67 @@ def serialize_fit(result) -> dict[str, Any]:
     return payload
 
 
-def fit_payload(dataset, fit, *, notes: list[str] | None = None) -> dict[str, Any]:
+def _fit_series(dataset, fit) -> dict[str, Any]:
+    series = {
+        "voltage": dataset.data_v,
+        "measured": dataset.data_jd,
+        "fitted": fit.fit_results["JD"],
+        "diode": fit.currents.diode,
+        "ohmic": fit.currents.ohmic,
+        "nonohmic": fit.currents.nonohmic,
+        "relative_error": fit.fit_results["relative_errors"],
+    }
+    for key in ("recombination", "diffusion"):
+        values = fit.fit_results.get(key)
+        if values is not None:
+            series[key] = values
+    return series
+
+
+def _attach_fit_result_contract(payload: dict[str, Any], dataset, fit, series: dict[str, Any]) -> FitResultPayload:
+    manual_capability = manual_capability_payload(fit)
+    payload["schema_version"] = 1
+    payload["dataset"] = dataset.source
+    payload["series"] = series
+    payload["diagnostics"] = fit.diagnostics
+    payload["model_context"] = model_context_payload(fit)
+    payload["parameter_schema"] = parameter_schema_payload(fit)
+    payload["manual_capability"] = manual_capability
+    payload["evaluator_kind"] = manual_capability["evaluator_kind"]
+    if payload.get("fit") is not None:
+        payload["fit"]["diagnostics"] = fit.diagnostics
+        payload["fit"]["series"] = series
+    return payload
+
+
+def fit_payload(dataset, fit, *, notes: list[str] | None = None) -> FitResultPayload:
+    import_notes = dataset_import_notes(dataset.source)
+    series = _fit_series(dataset, fit)
     payload: dict[str, Any] = {
         "dataset": dataset.source,
-        "notes": notes or [],
+        "notes": import_notes + (notes or []),
         "advice": build_fit_advice(fit),
         "m_scan": [],
         "model_comparison": [],
         "fit": {
+            "n": fit.n,
             "m": fit.m,
             "params": fit.params,
             "stats": fit.stats,
             "diagnostics": fit.diagnostics,
-            "series": {
-                "voltage": dataset.data_v,
-                "measured": dataset.data_jd,
-                "fitted": fit.fit_results["JD"],
-                "diode": fit.currents.diode,
-                "ohmic": fit.currents.ohmic,
-                "nonohmic": fit.currents.nonohmic,
-                "relative_error": fit.fit_results["relative_errors"],
-            },
+            "series": series,
         },
     }
+    _attach_fit_result_contract(payload, dataset, fit, series)
     return json_compatible(payload)
 
 
-def analysis_payload(dataset, analysis) -> dict[str, Any]:
+def analysis_payload(dataset, analysis) -> FitResultPayload:
     fit = analysis.fit
     if fit is None:
         raise RuntimeError("Analysis did not produce a fit result.")
 
     payload = serialize_fit(analysis)
-    payload["dataset"] = dataset.source
-    payload["fit"]["series"] = fit_payload(dataset, fit)["fit"]["series"]
+    payload["notes"] = dataset_import_notes(dataset.source) + list(payload.get("notes") or [])
+    _attach_fit_result_contract(payload, dataset, fit, _fit_series(dataset, fit))
     return json_compatible(payload)
