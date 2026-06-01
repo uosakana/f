@@ -11,19 +11,32 @@ venv/
 env/
 
 # Local runtime data
+.codex_tmp/
 app_data/uploads/
 app_data/datasets/
 app_data/records/
 app_data/packages/
 app_data/models/
+app_data/replays/
+app_data/smoke/
 app_data/*.log
+app_data/*.out
+app_data/*.err
 
 # Generated fitting outputs
 outputs/
 
+# Local packaging outputs
+build/
+dist/
+*.spec
+
 # Local experiment files
 *.xlsx
 *.xls
+*.pdf
+/*.txt
+tmp_pdf_pages/
 
 # Editor/system files
 .vscode/
