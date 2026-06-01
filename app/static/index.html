@@ -4,28 +4,98 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Dark Current Fitting Workbench</title>
-    <link rel="stylesheet" href="/static/styles.css?v=20260508-flow-4" />
+    <link rel="stylesheet" href="/static/styles.css?v=20260525-ui-1" />
   </head>
   <body>
     <input id="fileInput" class="visually-hidden-file" type="file" accept=".xlsx,.xls,.csv" />
-    <input id="fitpackInput" class="visually-hidden-file" type="file" accept=".fitpack.json,.json" />
+    <input id="txtInput" class="visually-hidden-file" type="file" accept=".txt,text/plain" />
+    <input id="fitpackInput" class="visually-hidden-file" type="file" accept=".fitpack.json" />
 
     <section id="homePage" class="flow-page home-page">
+      <canvas id="homeParticleCanvas" class="home-particle-canvas" aria-hidden="true"></canvas>
       <div class="home-layout">
         <header class="home-header">
           <span>Dark Current Fitting Workbench</span>
-          <h1>Start From Data Or A Saved Fit</h1>
+          <h1>Fit. Review. Export.</h1>
         </header>
+        <div class="home-demo" aria-hidden="true">
+          <div class="home-demo-plot">
+            <canvas id="homeFitCanvas" class="home-fit-canvas" width="720" height="300"></canvas>
+          </div>
+          <div class="home-demo-stack">
+            <span>MoOx-Ag</span>
+            <span>PbS-EDT</span>
+            <span>PbS-ink</span>
+            <span>ZnO</span>
+            <span>ITO</span>
+          </div>
+        </div>
         <div class="home-actions-grid">
           <button id="homeChooseFileBtn" class="home-action-card" type="button">
+            <span class="home-card-icon import-icon" aria-hidden="true"></span>
             <strong>Import Data</strong>
-            <span>Inspect an Excel or CSV file, then select the current range visually.</span>
+          </button>
+          <button id="homeTxtImportBtn" class="home-action-card" type="button">
+            <span class="home-card-icon txt-icon" aria-hidden="true"></span>
+            <strong>TXT Import</strong>
           </button>
           <button id="homeImportFitpackBtn" class="home-action-card secondary-card" type="button">
-            <strong>Open Fitpack</strong>
-            <span>Reload a saved fitting session and show its result directly.</span>
+            <span class="home-card-icon fitpack-icon" aria-hidden="true"></span>
+            <strong>Open Saved Fit</strong>
           </button>
         </div>
+        <div id="homeStatus" class="home-status">Ready.</div>
+      </div>
+    </section>
+
+    <section id="txtImportPage" class="flow-page txt-import-page hidden">
+      <header class="txt-import-header">
+        <div>
+          <span class="data-picker-step">TXT Import</span>
+          <h2>Review Parsed Blocks</h2>
+          <span id="txtImportMeta">No txt file loaded.</span>
+        </div>
+        <div class="data-picker-actions">
+          <button id="txtBackHomeBtn" class="secondary" type="button">Back</button>
+          <button id="txtChooseAnotherBtn" class="secondary" type="button">Choose TXT</button>
+          <button id="txtUseSelectedBtn" type="button">Send To Fit</button>
+        </div>
+      </header>
+      <div class="txt-import-grid">
+        <main class="txt-preview-panel">
+          <div class="txt-preview-toolbar">
+            <div class="segmented-control" aria-label="Y scale">
+              <button class="active" data-txt-scale="linear" type="button">Linear</button>
+              <button data-txt-scale="log_abs" type="button">Log Abs</button>
+              <button data-txt-scale="symlog" type="button">Symlog</button>
+            </div>
+            <div class="txt-fit-range" aria-label="Fit voltage range">
+              <span>Fit V</span>
+              <input id="txtFitVoltageMin" inputmode="decimal" aria-label="Minimum fit voltage" />
+              <span>to</span>
+              <input id="txtFitVoltageMax" inputmode="decimal" aria-label="Maximum fit voltage" />
+              <button id="txtFitFullRangeBtn" class="secondary" type="button">Full</button>
+            </div>
+            <div id="txtPreviewReadout" class="txt-preview-readout">Select one or more blocks.</div>
+          </div>
+          <canvas id="txtPreviewCanvas" width="960" height="620"></canvas>
+          <section class="txt-diagnostics-panel">
+            <h2>Parser Diagnostics</h2>
+            <div id="txtDiagnosticsList" class="txt-diagnostics-list">No diagnostics yet.</div>
+          </section>
+        </main>
+        <aside class="txt-block-panel">
+          <div class="txt-block-panel-head">
+            <div>
+              <strong>Blocks</strong>
+              <span id="txtBlockCount">0 parsed</span>
+            </div>
+            <button id="txtClearSelectionBtn" class="secondary" type="button">Clear</button>
+          </div>
+          <div id="txtBlockList" class="txt-block-list">
+            <div class="preview-empty">No txt blocks parsed.</div>
+          </div>
+        </aside>
       </div>
     </section>
 
@@ -44,8 +114,8 @@
         <div class="recommended-fit-panel">
           <div>
             <span>Recommended path</span>
-            <strong>Run the automatic strategy sweep</strong>
-            <small>The app compares the practical fitting presets and returns the best candidate by the internal score.</small>
+            <strong>Run baseline + model diagnostics</strong>
+            <small>Deep Auto searches strategies and n/m; M-model ranks baseline variants; post-fit diagnostics are optional and slower.</small>
           </div>
           <button id="modelRunFitBtn" class="run-fit-hero" type="button">
             <i class="play-icon" aria-hidden="true"></i>
@@ -58,26 +128,23 @@
             <label class="field">
               <span>Fit mode</span>
               <select id="modelFitMode">
-                <option value="auto" selected>Auto Strategy</option>
-                <option value="quick_global">Force Quick Global</option>
-                <option value="robust_global">Force Robust Global</option>
-                <option value="weighted_regions">Force Weighted Regions</option>
-                <option value="staged_physical">Force Staged Physical</option>
-                <option value="continuation_fit">Force Continuation Fit</option>
+                <option value="quick_global" selected>Fast Baseline</option>
+                <option value="auto">Deep Auto Strategy Sweep</option>
               </select>
             </label>
+            <input id="modelScanMToggle" class="hidden" type="checkbox" aria-hidden="true" />
             <label class="toggle-card">
-              <input id="modelScanMToggle" type="checkbox" />
+              <input id="modelCompareModelsToggle" type="checkbox" checked />
               <span>
-                <strong>Scan m values</strong>
-                <small>Refit with the best non-ohmic exponent candidate.</small>
+                <strong>M-model selection</strong>
+                <small>M0-M3 baseline ranking plus bounded-n M4 rescue when the baseline is model-limited.</small>
               </span>
             </label>
             <label class="toggle-card">
-              <input id="modelCompareModelsToggle" type="checkbox" />
+              <input id="modelPostFitDiagnosticsToggle" type="checkbox" />
               <span>
-                <strong>Leakage diagnostics</strong>
-                <small>Compare leakage model variants for interpretation.</small>
+                <strong>Post-fit diagnostics</strong>
+                <small>Run slower physical candidates and core-window checks after the baseline result.</small>
               </span>
             </label>
           </div>
@@ -95,18 +162,32 @@
           </div>
           <div class="data-picker-actions">
             <button id="reviewBackModelBtn" class="secondary" type="button">Back To Model</button>
-            <button id="reviewExportFitpackBtn" class="secondary" type="button">Export Fitpack</button>
           </div>
         </header>
         <div class="review-grid">
           <section class="review-chart-panel">
             <canvas id="reviewFitCanvas" width="960" height="520"></canvas>
-            <div class="legend">
+            <div id="reviewFitLegend" class="legend">
               <span><i class="swatch measured"></i>Measured</span>
               <span><i class="swatch fitted"></i>Fitted</span>
               <span><i class="swatch diode"></i>Diode</span>
               <span><i class="swatch ohmic"></i>Ohmic</span>
               <span><i class="swatch nonohmic"></i>Non-ohmic</span>
+            </div>
+            <div class="review-analysis-grid">
+              <div class="review-assistant-panel">
+                <div class="review-assistant-head">
+                  <strong>Analysis</strong>
+                  <span>Model diagnostics and next-step interpretation.</span>
+                </div>
+                <div id="reviewAssistantList" class="assistant-list">
+                  <div class="assistant-item">
+                    <strong>No analysis yet.</strong>
+                    <span>Run a fit to generate structured interpretation.</span>
+                  </div>
+                </div>
+              </div>
+              <div class="review-notes" id="reviewNotes">No diagnostics yet.</div>
             </div>
           </section>
           <aside class="review-side">
@@ -114,12 +195,16 @@
               <div><span>Mean</span><strong id="reviewMeanError">--</strong></div>
               <div><span>Max</span><strong id="reviewMaxError">--</strong></div>
               <div><span>Points</span><strong id="reviewPointsCount">--</strong></div>
-              <div><span>m</span><strong id="reviewBestM">--</strong></div>
+              <div><span>n/m</span><strong id="reviewBestM">--</strong></div>
             </div>
-            <div class="review-notes" id="reviewNotes">No diagnostics yet.</div>
+            <div class="review-decision-card">
+              <span>Decision</span>
+              <strong>Accept this fit?</strong>
+              <small>Save a structured record, export a fitpack, or continue manual tuning.</small>
+            </div>
             <div class="review-actions">
-              <button id="reviewManualFitBtn" class="secondary" type="button">Not Accept</button>
               <button id="reviewAcceptFitBtn" type="button">Accept Fit</button>
+              <button id="reviewManualFitBtn" class="secondary" type="button">Manual Fit</button>
             </div>
           </aside>
         </div>
@@ -142,15 +227,7 @@
         <div class="manual-grid">
           <section class="review-chart-panel">
             <canvas id="manualFitCanvas" width="960" height="520"></canvas>
-          </section>
-          <aside class="manual-controls">
-            <label class="field"><span>J0</span><input id="manualJ0" inputmode="decimal" /></label>
-            <label class="field"><span>Rs</span><input id="manualRs" inputmode="decimal" /></label>
-            <label class="field"><span>Rsh</span><input id="manualRsh" inputmode="decimal" /></label>
-            <label class="field"><span>k</span><input id="manualK" inputmode="decimal" /></label>
-            <label class="field"><span>m</span><input id="manualM" inputmode="decimal" /></label>
-            <div class="manual-live-status" id="manualLiveStatus">Wheel or type to update the fit automatically.</div>
-            <div class="manual-history">
+            <div class="manual-history manual-history-strip">
               <div class="manual-history-header">
                 <span>Adjustment timeline</span>
                 <button id="manualClearHistoryBtn" class="secondary" type="button">Clear</button>
@@ -159,56 +236,118 @@
                 <div class="manual-history-empty">No manual checkpoints yet.</div>
               </div>
             </div>
+          </section>
+          <aside class="manual-controls">
+            <div class="manual-param-grid">
+              <label class="field"><span id="manualLabelJ0">J0</span><input id="manualJ0" inputmode="decimal" /></label>
+              <label class="field"><span id="manualLabelRs">Rs</span><input id="manualRs" inputmode="decimal" /></label>
+              <label class="field"><span id="manualLabelRsh">Rsh</span><input id="manualRsh" inputmode="decimal" /></label>
+              <label class="field"><span id="manualLabelK">k</span><input id="manualK" inputmode="decimal" /></label>
+              <label class="field manual-param-wide"><span>m</span><input id="manualM" inputmode="decimal" /></label>
+            </div>
+            <div class="manual-live-status" id="manualLiveStatus">Wheel or type to update the fit automatically.</div>
           </aside>
         </div>
       </div>
     </section>
 
     <section id="savePage" class="flow-page save-page hidden">
-      <div class="save-layout">
-        <header class="data-picker-header">
+      <div class="save-glass"></div>
+      <div class="save-modal" role="dialog" aria-modal="true" aria-label="Export accepted fit">
+        <header class="save-modal-header">
           <div>
-            <span class="data-picker-step">Save accepted fit</span>
-            <h2>Save Training Record</h2>
-            <span>Store the accepted result and export a fitpack if needed.</span>
+            <span class="data-picker-step">Accepted fit</span>
+            <h2>Training Record</h2>
           </div>
-          <div class="data-picker-actions">
-            <button id="saveBackReviewBtn" class="secondary" type="button">Back To Review</button>
-            <button id="saveFitpackBtn" class="secondary" type="button">Export Fitpack</button>
-            <button id="saveAcceptedRecordBtn" type="button">Save Record</button>
-          </div>
+          <button id="saveBackReviewBtn" class="secondary" type="button">Close</button>
         </header>
-        <div class="save-form-grid">
-          <label class="field"><span>Fit name</span><input id="saveSampleId" placeholder="Sample or curve name" /></label>
-          <label class="field"><span>Batch / group</span><input id="saveBatch" placeholder="Experiment batch, recipe, or group" /></label>
-          <div class="system-quality-card">
-            <span>System suggestion</span>
-            <strong id="saveSystemQuality">--</strong>
-            <small id="saveSystemQualityDetail">Run a fit first.</small>
-          </div>
-          <label class="field">
-            <span>Final quality label</span>
-            <select id="saveQuality">
-              <option value="acceptable">Acceptable</option>
-              <option value="good">Good</option>
-              <option value="poor">Poor</option>
-              <option value="reject">Reject</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>Interpretation tag</span>
-            <select id="saveHypothesis">
-              <option value="none">None</option>
-              <option value="leakage_reduced">Leakage reduced</option>
-              <option value="leakage_increased">Leakage increased</option>
-              <option value="recombination_changed">Recombination changed</option>
-              <option value="series_resistance_changed">Series resistance changed</option>
-              <option value="interface_passivation">Interface passivation</option>
-              <option value="other">Other</option>
-            </select>
-          </label>
+        <div class="save-modal-body">
+          <section class="device-card">
+            <div id="deviceStack" class="device-stack" aria-label="Editable device stack">
+              <div class="device-layer">Loading stack...</div>
+            </div>
+            <div class="device-caption">
+              <strong>Editable device stack</strong>
+              <span>Click a layer to edit material details. Hover between layers to add a modifier.</span>
+            </div>
+            <label class="field aging-field">
+              <span>Aging / test days</span>
+              <input id="saveAgingDays" value="0" inputmode="numeric" />
+            </label>
+            <div class="device-caption compact-device-caption">
+              <span>Use mouse wheel on aging days for calendar-day increments.</span>
+            </div>
+          </section>
+          <section class="save-form-grid">
+            <div class="save-form-module">
+              <strong>Record</strong>
+              <label class="field"><span>Fit name</span><input id="saveSampleId" placeholder="Sample or curve name" /></label>
+              <label class="field"><span>Batch</span><input id="saveBatch" placeholder="Recipe or group" /></label>
+            </div>
+            <div class="save-form-module">
+              <strong>Fit label</strong>
+              <div class="system-quality-card">
+                <span>System quality</span>
+                <strong id="saveSystemQuality">--</strong>
+                <small id="saveSystemQualityDetail">Run a fit first.</small>
+              </div>
+              <label class="field">
+                <span>Final label</span>
+                <select id="saveQuality">
+                  <option value="acceptable">Acceptable</option>
+                  <option value="good">Good</option>
+                  <option value="poor">Poor</option>
+                  <option value="reject">Reject</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Interpretation</span>
+                <select id="saveHypothesis">
+                  <option value="none">None</option>
+                  <option value="leakage_reduced">Leakage reduced</option>
+                  <option value="leakage_increased">Leakage increased</option>
+                  <option value="recombination_changed">Recombination changed</option>
+                  <option value="series_resistance_changed">Series resistance changed</option>
+                  <option value="interface_passivation">Interface passivation</option>
+                  <option value="other">Other</option>
+                </select>
+              </label>
+            </div>
+          </section>
         </div>
-        <div id="savePageStatus" class="meta compact-meta">No record saved.</div>
+        <div id="deviceLayerEditor" class="device-layer-editor hidden">
+          <div class="device-editor-head">
+            <strong id="deviceEditorTitle">Layer</strong>
+            <span id="deviceEditorRole">material</span>
+            <button id="deviceEditorCloseBtn" class="secondary" type="button">Close</button>
+          </div>
+          <label class="field compact-field"><span>Name</span><input id="deviceEditName" /></label>
+          <label class="field compact-field"><span>Thickness nm</span><input id="deviceEditThickness" inputmode="decimal" /></label>
+          <label class="field compact-field"><span>Absorption peak nm</span><input id="deviceEditAbsorption" inputmode="decimal" placeholder="Optional" /></label>
+        </div>
+        <footer class="save-modal-footer">
+          <div id="savePageStatus" class="meta compact-meta">No record saved.</div>
+          <div class="record-actions">
+            <details class="export-menu">
+              <summary>Export</summary>
+              <div class="export-menu-list">
+                <button id="saveComponentsXlsxBtn" class="secondary" type="button">Components XLSX</button>
+                <button id="saveComponentsCsvBtn" class="secondary" type="button">Components CSV</button>
+                <button id="saveFitpackBtn" class="secondary" type="button">Fitpack</button>
+              </div>
+            </details>
+            <label class="toggle-row fitpack-export-toggle">
+              <input id="saveExportFitpackToggle" type="checkbox" />
+              <span>Also export fitpack for reopening/manual continuation</span>
+            </label>
+            <button id="saveAcceptedRecordBtn" type="button">Save Training Record</button>
+          </div>
+        </footer>
+        <div id="saveSuccessOverlay" class="save-success hidden" aria-live="polite">
+          <div class="save-success-mark"></div>
+          <strong>Saved</strong>
+          <span>Training record is ready.</span>
+        </div>
       </div>
     </section>
 
@@ -307,34 +446,31 @@
         <section class="panel">
           <h2>Fit</h2>
           <div class="fit-summary">
-            <strong>Run Fit uses automatic strategy selection.</strong>
-            <span>Default mode compares several fitting paths internally and returns the best result. Advanced options are only for difficult cases or research diagnostics.</span>
+            <strong>Run Fit keeps search, baseline selection, and post-fit diagnostics separate.</strong>
+            <span>Deep Auto searches strategies and bounded n/m; M-model selection ranks M0-M3/M4; post-fit diagnostics are optional and slower.</span>
           </div>
           <details id="advancedFitPanel" class="advanced-panel">
             <summary>Advanced Fit Options</summary>
             <label class="field">
               <span>Fit mode</span>
               <select id="fitMode">
-                <option value="auto" selected>Auto Strategy</option>
-                <option value="quick_global">Force Quick Global</option>
-                <option value="robust_global">Force Robust Global</option>
-                <option value="weighted_regions">Force Weighted Regions</option>
-                <option value="staged_physical">Force Staged Physical</option>
-                <option value="continuation_fit">Force Continuation Fit</option>
+                <option value="quick_global" selected>Fast Baseline</option>
+                <option value="auto">Deep Auto Strategy Sweep</option>
               </select>
             </label>
             <div class="task-list">
+              <input id="scanMToggle" class="hidden" type="checkbox" aria-hidden="true" />
               <label class="toggle-row">
-                <input id="scanMToggle" type="checkbox" />
-                <span>Scan m values and refit with the best candidate</span>
+                <input id="compareModelsToggle" type="checkbox" checked />
+                <span>Run M-model selection: M0-M3 baseline ranking plus bounded-n M4 rescue when the baseline is model-limited</span>
               </label>
               <label class="toggle-row">
-                <input id="compareModelsToggle" type="checkbox" />
-                <span>Run leakage model diagnostics (research)</span>
+                <input id="postFitDiagnosticsToggle" type="checkbox" />
+                <span>Run post-fit diagnostics: slower physical candidates and core-window checks after the baseline result</span>
               </label>
             </div>
             <div id="mValuesField" class="hidden">
-              <span class="group-label">m scan range</span>
+              <span class="group-label">Non-ohmic exponent range</span>
               <div class="three-cols">
                 <label class="field compact-field">
                   <span>Start</span>
@@ -349,7 +485,7 @@
                   <input id="mScanStep" value="0.2" inputmode="decimal" />
                 </label>
               </div>
-              <small>Used only when m scan is enabled.</small>
+              <small>Reserved for internal exponent diagnostics.</small>
             </div>
             <div id="weightControls" class="hidden">
               <span class="group-label">Weighted region loss</span>
@@ -400,7 +536,7 @@
             <strong id="pointsCount">--</strong>
           </div>
           <div class="metric">
-            <span>Best m</span>
+            <span>Best n/m</span>
             <strong id="bestM">--</strong>
           </div>
         </section>
@@ -421,11 +557,11 @@
             <button class="tab active" data-view="fit" type="button">Fit Curves</button>
             <button class="tab" data-view="error" type="button">Error</button>
             <button class="tab" data-view="diagnostics" type="button">Diagnostics</button>
-            <button id="scanTab" class="tab hidden" data-view="scan" type="button">m Scan</button>
+            <button id="scanTab" class="tab hidden" data-view="scan" type="button">Exponent Diagnostic</button>
           </div>
           <div class="view active" id="view-fit">
             <canvas id="fitCanvas" width="960" height="520"></canvas>
-            <div class="legend">
+            <div id="fitLegend" class="legend">
               <span><i class="swatch measured"></i>Measured</span>
               <span><i class="swatch fitted"></i>Fitted</span>
               <span><i class="swatch diode"></i>Diode</span>
@@ -467,6 +603,24 @@
               </ul>
             </section>
 
+            <section id="deepStrategySummary" class="deep-summary hidden" aria-live="polite">
+              <div>
+                <span>Deep Auto</span>
+                <strong id="deepSummaryTitle">Not run</strong>
+                <small id="deepSummaryDetail">Choose Deep Auto Strategy Sweep to compare strategies.</small>
+              </div>
+              <div>
+                <span>Selected</span>
+                <strong id="deepSummarySelected">--</strong>
+                <small id="deepSummaryImprovement">--</small>
+              </div>
+              <div>
+                <span>n/m profile</span>
+                <strong id="deepSummaryM">--</strong>
+                <small id="deepSummaryMDetail">--</small>
+              </div>
+            </section>
+
             <section id="strategySection" class="diagnostic-section hidden">
               <h3>Strategy sweep</h3>
               <table class="result-table">
@@ -481,7 +635,7 @@
               <h3>Model diagnostics</h3>
               <table class="result-table">
                 <thead>
-                  <tr><th>Rank</th><th>Model</th><th>BIC</th><th>AIC</th><th>Mean</th><th>Max</th><th>Free</th></tr>
+                  <tr><th>Rank</th><th>Model</th><th>BIC</th><th>Mean</th><th>Max</th><th>Free</th><th>Confidence</th><th>Decision</th></tr>
                 </thead>
                 <tbody id="modelRows"></tbody>
               </table>
@@ -490,7 +644,7 @@
           <div class="view" id="view-scan">
             <table class="result-table">
               <thead>
-                <tr><th>Rank</th><th>m</th><th>Mean</th><th>Max</th><th>J0</th><th>Rs</th><th>Rsh</th><th>k</th></tr>
+                  <tr><th>Rank</th><th>n</th><th>m</th><th>Mean</th><th>Max</th><th>J0</th><th>Rs</th><th>Rsh</th><th>k</th></tr>
               </thead>
               <tbody id="scanRows"></tbody>
             </table>
@@ -508,19 +662,19 @@
           <div class="param-editor">
             <div class="param-grid">
               <label class="field compact-field">
-                <span>J0</span>
+                <span id="editLabelJ0">J0</span>
                 <input id="editJ0" value="1e-9" inputmode="decimal" />
               </label>
               <label class="field compact-field">
-                <span>Rs</span>
+                <span id="editLabelRs">Rs</span>
                 <input id="editRs" value="1e3" inputmode="decimal" />
               </label>
               <label class="field compact-field">
-                <span>Rsh</span>
+                <span id="editLabelRsh">Rsh</span>
                 <input id="editRsh" value="1e7" inputmode="decimal" />
               </label>
               <label class="field compact-field">
-                <span>k</span>
+                <span id="editLabelK">k</span>
                 <input id="editK" value="5e-7" inputmode="decimal" />
               </label>
               <label class="field compact-field">
@@ -681,7 +835,7 @@
 
             <span class="group-label">Suggested next actions</span>
             <div class="check-grid" aria-label="Suggested next actions">
-              <label><input type="checkbox" data-next-action="rerun_m_scan" /> Rerun m scan</label>
+              <label><input type="checkbox" data-next-action="review_nonohmic_exponent" /> Review non-ohmic exponent</label>
               <label><input type="checkbox" data-next-action="retry_weighted" /> Retry weighted fit</label>
               <label><input type="checkbox" data-next-action="manual_refit_needed" /> Manual refit needed</label>
               <label><input type="checkbox" data-next-action="collect_more_evidence" /> Collect more evidence</label>
@@ -701,8 +855,15 @@
           <div class="fit-summary compact-summary">
             <span>This export is the standard offline return package for published builds. It contains records and dataset manifests for centralized training later.</span>
           </div>
-          <button id="exportPackageBtn" class="secondary full-width" type="button">Export Training Package</button>
-          <button id="exportFitpackBtn" class="secondary full-width record-recommend" type="button">Export Fitpack</button>
+          <details class="export-menu full-width">
+            <summary>Export</summary>
+            <div class="export-menu-list">
+              <button id="exportComponentsXlsxBtn" class="secondary full-width" type="button">Components XLSX</button>
+              <button id="exportComponentsCsvBtn" class="secondary full-width" type="button">Components CSV</button>
+              <button id="exportFitpackBtn" class="secondary full-width" type="button">Fitpack</button>
+              <button id="exportPackageBtn" class="secondary full-width" type="button">Training Package</button>
+            </div>
+          </details>
           <div id="recordsSummary" class="meta compact-meta">No records loaded.</div>
           <div id="recordsList" class="records-list"></div>
         </section>
@@ -748,6 +909,7 @@
         </div>
       </section>
     </div>
-    <script src="/static/app.js?v=20260508-flow-4"></script>
+    <div id="chartTooltip" class="chart-tooltip hidden"></div>
+    <script src="/static/app.js?v=20260525-ui-1"></script>
   </body>
 </html>

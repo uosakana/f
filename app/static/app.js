@@ -1,6 +1,8 @@
 const state = {
   uploadId: null,
-  result: null,
+  autoFitResult: null,
+  displayResult: null,
+  acceptedResult: null,
   liveTimer: null,
   evaluateSeq: 0,
   fixedMeasured: null,
@@ -11,9 +13,25 @@ const state = {
   gridSelection: null,
   gridDragAnchor: null,
   gridDragging: false,
+  userVoltageOverride: false,
+  manualDraftResult: null,
   manualHistory: [],
   manualHistoryTimer: null,
   manualHistoryActiveId: null,
+  chartMeta: {},
+  txtImport: null,
+  txtSelectedBlockIds: new Set(),
+  txtScale: "linear",
+  txtFitRangeBlockId: null,
+  txtFitRangeTouched: false,
+  selectedDeviceLayerId: null,
+  deviceLayers: [
+    { id: "moox_ag", role: "electrode", name: "MoOx-Ag", thickness_nm: "" },
+    { id: "htl", role: "htl", name: "PbS-EDT", thickness_nm: "100", absorption_peak_nm: "" },
+    { id: "absorber", role: "absorber", name: "PbS-ink", thickness_nm: "450", absorption_peak_nm: "1250" },
+    { id: "etl", role: "etl", name: "ZnO", thickness_nm: "", absorption_peak_nm: "" },
+    { id: "ito", role: "substrate", name: "ITO", thickness_nm: "", absorption_peak_nm: "" },
+  ],
 };
 
 const colors = {
@@ -21,6 +39,8 @@ const colors = {
   fitted: "#FB6A4A",
   ohmic: "#90BA48",
   diode: "#136AEE",
+  recombination: "#7c3aed",
+  diffusion: "#0f766e",
   nonohmic: "#DF42E3",
   grid: "#d8dee8",
   fineGrid: "#edf1f6",
@@ -28,7 +48,69 @@ const colors = {
   muted: "#64748b",
 };
 
+const componentColumns = [
+  { key: "voltage", label: "Voltage(V)" },
+  { key: "measured", label: "Measured_Current(A)" },
+  { key: "fitted", label: "Fitted_Current(A)" },
+  { key: "diode", label: "Diode_Current(A)" },
+  { key: "ohmic", label: "Ohmic_Current(A)" },
+  { key: "nonohmic", label: "Nonohmic_Current(A)" },
+  { key: "relative_error", label: "Relative_Error(%)" },
+];
+
+const m4ComponentColumns = [
+  { key: "recombination", label: "Recombination_Current(A)" },
+  { key: "diffusion", label: "Diffusion_Current(A)" },
+];
+
+const requiredComponentKeys = ["voltage", "measured", "fitted", "diode", "ohmic", "nonohmic"];
+let internalNProfileValues = "1.1, 1.3, 1.4, 1.7, 2.0";
+let internalMProfileValues = "1.8, 2.0, 2.4, 2.8, 3.2";
+let fitContract = null;
+
 const $ = (id) => document.getElementById(id);
+
+function currentDisplayResult() {
+  return state.displayResult;
+}
+
+function currentAcceptedResult() {
+  return state.acceptedResult || currentDisplayResult();
+}
+
+function normalizeResultSeries(result) {
+  if (!result || typeof result !== "object") return result;
+  const fit = result.fit;
+  if (fit && typeof fit === "object") {
+    if (!fit.series && result.series && typeof result.series === "object") {
+      fit.series = result.series;
+    }
+    if (!result.series && fit.series && typeof fit.series === "object") {
+      result.series = fit.series;
+    }
+  }
+  return result;
+}
+
+function setDisplayResult(result, options = {}) {
+  const normalized = normalizeResultSeries(result);
+  state.displayResult = normalized || null;
+  if (options.auto) {
+    state.autoFitResult = normalized ? clonePlain(normalized) : null;
+  }
+  if (options.accepted) {
+    state.acceptedResult = normalized ? clonePlain(normalized) : null;
+  } else if (!options.preserveAccepted) {
+    state.acceptedResult = null;
+  }
+}
+
+function clearFitResultState() {
+  state.autoFitResult = null;
+  state.displayResult = null;
+  state.acceptedResult = null;
+  state.manualDraftResult = null;
+}
 
 const paramControls = [
   { key: "j0", input: "editJ0", name: "J0" },
@@ -47,7 +129,8 @@ const manualParamControls = [
 ];
 
 function setStatus(text) {
-  $("statusText").textContent = text;
+  setTextIfPresent("statusText", text);
+  setTextIfPresent("homeStatus", text);
 }
 
 function setLoading(visible, title = "Running fit...", hint = "The plot will update after the current fitting task finishes.") {
@@ -61,6 +144,417 @@ function setDisabledIfPresent(id, disabled) {
   if (element) element.disabled = disabled;
 }
 
+function setHtmlIfPresent(id, html) {
+  const element = $(id);
+  if (element) element.innerHTML = html;
+}
+
+function setTextIfPresent(id, text) {
+  const element = $(id);
+  if (element) element.textContent = text;
+}
+
+function triggerFilePicker(inputId) {
+  const input = $(inputId);
+  input.value = "";
+  input.click();
+}
+
+function onIfPresent(id, eventName, handler, options) {
+  const element = $(id);
+  if (element) element.addEventListener(eventName, handler, options);
+}
+
+function profileValuesString(values, fallback) {
+  if (!Array.isArray(values) || !values.length) return fallback;
+  const numeric = values.map(Number).filter((value) => Number.isFinite(value) && value > 0);
+  return numeric.length ? numeric.join(", ") : fallback;
+}
+
+function defaultParamNamesFromContract() {
+  const params = fitContract?.parameter_schema?.parameters || [];
+  const names = params.map((item) => String(item?.name || "").trim()).filter(Boolean);
+  return names.length >= 4 ? names.slice(0, 4) : ["J0", "Rs", "Rsh", "k"];
+}
+
+async function loadFitContract() {
+  const response = await fetch("/api/fit-contract");
+  const payload = await response.json();
+  if (!payload.ok) {
+    throw new Error(payload.error || payload.detail || "Could not load fit contract.");
+  }
+  fitContract = payload.contract || null;
+  const defaults = fitContract?.defaults || {};
+  internalNProfileValues = profileValuesString(defaults.n_values, internalNProfileValues);
+  internalMProfileValues = profileValuesString(defaults.m_values, internalMProfileValues);
+}
+
+function initHomeParticleBackground() {
+  const canvas = $("homeParticleCanvas");
+  const home = $("homePage");
+  if (!canvas || !home) return;
+
+  const ctx = canvas.getContext("2d", { alpha: true });
+  if (!ctx) return;
+  const reducedQuery = window.matchMedia
+    ? window.matchMedia("(prefers-reduced-motion: reduce)")
+    : { matches: false };
+  const mouse = { x: 0, y: 0, active: false };
+  let particles = [];
+  let rafId = null;
+  let running = false;
+  let width = 1;
+  let height = 1;
+
+  function isHomeVisible() {
+    return !home.classList.contains("hidden");
+  }
+
+  function particleCount() {
+    const area = width * height;
+    const target = Math.round(area / 15500);
+    return Math.min(112, Math.max(46, target));
+  }
+
+  function createParticle() {
+    const depth = 0.45 + Math.random() * 0.75;
+    return {
+      x: Math.random() * width,
+      y: Math.random() * height,
+      vx: (Math.random() - 0.5) * 0.18 * depth,
+      vy: (Math.random() - 0.5) * 0.18 * depth,
+      radius: 1.1 + Math.random() * 1.8,
+      depth,
+      phase: Math.random() * Math.PI * 2,
+    };
+  }
+
+  function resetParticles() {
+    particles = Array.from({ length: particleCount() }, createParticle);
+  }
+
+  function resizeCanvas() {
+    const rect = canvas.getBoundingClientRect();
+    const nextWidth = Math.max(1, Math.floor(rect.width));
+    const nextHeight = Math.max(1, Math.floor(rect.height));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const pixelWidth = Math.floor(nextWidth * dpr);
+    const pixelHeight = Math.floor(nextHeight * dpr);
+    const sizeChanged = canvas.width !== pixelWidth || canvas.height !== pixelHeight;
+
+    width = nextWidth;
+    height = nextHeight;
+    if (sizeChanged) {
+      canvas.width = pixelWidth;
+      canvas.height = pixelHeight;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      resetParticles();
+    }
+  }
+
+  function updateParticle(particle) {
+    particle.x += particle.vx;
+    particle.y += particle.vy;
+
+    if (mouse.active) {
+      const dx = mouse.x - particle.x;
+      const dy = mouse.y - particle.y;
+      const distance = Math.hypot(dx, dy);
+      const influence = 180;
+      if (distance > 0 && distance < influence) {
+        const pull = (1 - distance / influence) * 0.006 * particle.depth;
+        particle.x += dx * pull;
+        particle.y += dy * pull;
+      }
+    }
+
+    const margin = 24;
+    if (particle.x < -margin) particle.x = width + margin;
+    if (particle.x > width + margin) particle.x = -margin;
+    if (particle.y < -margin) particle.y = height + margin;
+    if (particle.y > height + margin) particle.y = -margin;
+  }
+
+  function draw(staticFrame = false) {
+    ctx.clearRect(0, 0, width, height);
+    const now = performance.now() * 0.001;
+    const parallaxX = mouse.active ? (mouse.x - width / 2) * 0.014 : 0;
+    const parallaxY = mouse.active ? (mouse.y - height / 2) * 0.014 : 0;
+    const linkDistance = Math.min(150, Math.max(105, width / 8));
+
+    for (let i = 0; i < particles.length; i += 1) {
+      const first = particles[i];
+      const firstX = first.x + parallaxX * first.depth;
+      const firstY = first.y + parallaxY * first.depth;
+      for (let j = i + 1; j < particles.length; j += 1) {
+        const second = particles[j];
+        const secondX = second.x + parallaxX * second.depth;
+        const secondY = second.y + parallaxY * second.depth;
+        const distance = Math.hypot(firstX - secondX, firstY - secondY);
+        if (distance > linkDistance) continue;
+        const alpha = (1 - distance / linkDistance) * 0.18 * ((first.depth + second.depth) / 2);
+        ctx.strokeStyle = `rgba(37, 99, 235, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(firstX, firstY);
+        ctx.lineTo(secondX, secondY);
+        ctx.stroke();
+      }
+    }
+
+    for (const particle of particles) {
+      if (!staticFrame) updateParticle(particle);
+      const pulse = staticFrame ? 0.72 : 0.62 + Math.sin(now + particle.phase) * 0.18;
+      const x = particle.x + parallaxX * particle.depth;
+      const y = particle.y + parallaxY * particle.depth;
+      ctx.fillStyle = `rgba(37, 99, 235, ${(0.08 + pulse * 0.12).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(x, y, particle.radius * particle.depth, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function stop() {
+    if (rafId !== null) cancelAnimationFrame(rafId);
+    rafId = null;
+    running = false;
+  }
+
+  function frame() {
+    if (!isHomeVisible() || reducedQuery.matches) {
+      stop();
+      return;
+    }
+    draw(false);
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function start() {
+    resizeCanvas();
+    if (!isHomeVisible()) {
+      stop();
+      return;
+    }
+    if (reducedQuery.matches) {
+      stop();
+      draw(true);
+      return;
+    }
+    if (!running) {
+      running = true;
+      rafId = requestAnimationFrame(frame);
+    }
+  }
+
+  home.addEventListener("pointermove", (event) => {
+    const rect = canvas.getBoundingClientRect();
+    mouse.x = event.clientX - rect.left;
+    mouse.y = event.clientY - rect.top;
+    mouse.active = true;
+  }, { passive: true });
+  home.addEventListener("pointerleave", () => {
+    mouse.active = false;
+  });
+  window.addEventListener("resize", start, { passive: true });
+  if (reducedQuery.addEventListener) {
+    reducedQuery.addEventListener("change", start);
+  } else if (reducedQuery.addListener) {
+    reducedQuery.addListener(start);
+  }
+  new MutationObserver(start).observe(home, { attributes: true, attributeFilter: ["class"] });
+
+  start();
+}
+
+function initHomeFitPreview() {
+  const canvas = $("homeFitCanvas");
+  const home = $("homePage");
+  if (!canvas || !home) return;
+
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const reducedQuery = window.matchMedia
+    ? window.matchMedia("(prefers-reduced-motion: reduce)")
+    : { matches: false };
+  let rafId = null;
+  let running = false;
+  let width = 1;
+  let height = 1;
+
+  function isHomeVisible() {
+    return !home.classList.contains("hidden");
+  }
+
+  function resizeCanvas() {
+    const rect = canvas.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    width = Math.max(1, Math.floor(rect.width));
+    height = Math.max(1, Math.floor(rect.height));
+    const pixelWidth = Math.floor(width * dpr);
+    const pixelHeight = Math.floor(height * dpr);
+    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+      canvas.width = pixelWidth;
+      canvas.height = pixelHeight;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function ease(value) {
+    return 1 - (1 - value) ** 3;
+  }
+
+  function measuredLog(v, i) {
+    return -8.6 + 5.35 / (1 + Math.exp(-4.7 * (v - 0.06))) + 0.08 * Math.sin(i * 0.67);
+  }
+
+  function fittedLog(v, i, progress) {
+    const target = -8.48 + 5.16 / (1 + Math.exp(-4.45 * (v - 0.08)));
+    const earlyOffset = 0.42 * Math.sin(i * 0.19 + 0.8) - 0.26;
+    return target + earlyOffset * (1 - progress);
+  }
+
+  function drawGrid(box) {
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.24)";
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 5; i += 1) {
+      const x = box.left + (i / 5) * box.width;
+      ctx.beginPath();
+      ctx.moveTo(x, box.top);
+      ctx.lineTo(x, box.top + box.height);
+      ctx.stroke();
+    }
+    for (let i = 0; i <= 4; i += 1) {
+      const y = box.top + (i / 4) * box.height;
+      ctx.beginPath();
+      ctx.moveTo(box.left, y);
+      ctx.lineTo(box.left + box.width, y);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = "rgba(71, 85, 105, 0.48)";
+    ctx.strokeRect(box.left, box.top, box.width, box.height);
+  }
+
+  function drawPath(points, color, lineWidth, dash = []) {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lineWidth;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.setLineDash(dash);
+    ctx.beginPath();
+    points.forEach((point, index) => {
+      if (index === 0) ctx.moveTo(point.x, point.y);
+      else ctx.lineTo(point.x, point.y);
+    });
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function draw(staticFrame = false) {
+    resizeCanvas();
+    ctx.clearRect(0, 0, width, height);
+    const box = {
+      left: 48,
+      top: 24,
+      width: Math.max(60, width - 78),
+      height: Math.max(60, height - 58),
+    };
+    const time = performance.now() * 0.001;
+    const loop = staticFrame ? 1 : (time % 5.2) / 5.2;
+    const progress = loop < 0.78 ? ease(loop / 0.78) : 1 - 0.08 * ease((loop - 0.78) / 0.22);
+    const minLog = -8.8;
+    const maxLog = -3.0;
+
+    const toPoint = (v, yLog) => ({
+      x: box.left + ((v + 1) / 2) * box.width,
+      y: box.top + (1 - ((yLog - minLog) / (maxLog - minLog))) * box.height,
+    });
+
+    const measured = [];
+    const fitted = [];
+    for (let i = 0; i < 82; i += 1) {
+      const t = i / 81;
+      const v = -1 + t * 2;
+      measured.push(toPoint(v, measuredLog(v, i)));
+      fitted.push(toPoint(v, fittedLog(v, i, progress)));
+    }
+
+    drawGrid(box);
+    ctx.fillStyle = "#64748b";
+    ctx.font = "11px Segoe UI, Arial";
+    ctx.textAlign = "center";
+    ctx.fillText("Voltage", box.left + box.width / 2, height - 10);
+    ctx.save();
+    ctx.translate(15, box.top + box.height / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText("log |J|", 0, 0);
+    ctx.restore();
+
+    drawPath(measured, "rgba(8, 145, 178, 0.42)", 2.2, [5, 5]);
+    drawPath(fitted, "#f05252", 2.8);
+
+    ctx.fillStyle = "#0891b2";
+    for (let i = 4; i < measured.length; i += 7) {
+      ctx.beginPath();
+      ctx.arc(measured[i].x, measured[i].y, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const head = fitted[Math.min(fitted.length - 1, Math.floor(progress * (fitted.length - 1)))];
+    ctx.fillStyle = "rgba(240, 82, 82, 0.16)";
+    ctx.beginPath();
+    ctx.arc(head.x, head.y, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#f05252";
+    ctx.beginPath();
+    ctx.arc(head.x, head.y, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function stop() {
+    if (rafId !== null) cancelAnimationFrame(rafId);
+    rafId = null;
+    running = false;
+  }
+
+  function frame() {
+    if (!isHomeVisible() || reducedQuery.matches) {
+      stop();
+      return;
+    }
+    draw(false);
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function start() {
+    if (!isHomeVisible()) {
+      stop();
+      return;
+    }
+    if (reducedQuery.matches) {
+      stop();
+      draw(true);
+      return;
+    }
+    if (!running) {
+      running = true;
+      rafId = requestAnimationFrame(frame);
+    }
+  }
+
+  window.addEventListener("resize", () => {
+    resizeCanvas();
+    draw(reducedQuery.matches);
+  }, { passive: true });
+  if (reducedQuery.addEventListener) {
+    reducedQuery.addEventListener("change", start);
+  } else if (reducedQuery.addListener) {
+    reducedQuery.addListener(start);
+  }
+  new MutationObserver(start).observe(home, { attributes: true, attributeFilter: ["class"] });
+  start();
+}
+
 function formatSci(value) {
   if (value === null || value === undefined || Number.isNaN(Number(value))) return "--";
   return Number(value).toExponential(3);
@@ -69,6 +563,22 @@ function formatSci(value) {
 function formatPct(value) {
   if (value === null || value === undefined || Number.isNaN(Number(value))) return "--";
   return `${Number(value).toFixed(2)}%`;
+}
+
+function formatFixed(value, digits = 2) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return "--";
+  return Number(value).toFixed(digits);
+}
+
+function formatExponentPair(row) {
+  if (!row) return "--";
+  const ideality = row.diagnostics?.fixed_ideality || row.fit?.diagnostics?.fixed_ideality;
+  if (ideality?.recombination != null && ideality?.diffusion != null) {
+    return `nr ${Number(ideality.recombination).toFixed(2)} / nd ${Number(ideality.diffusion).toFixed(2)}`;
+  }
+  const n = Number(row.n ?? row.fit?.n ?? row.diagnostics?.m_profile?.display_n ?? 1.4);
+  const m = Number(row.m ?? row.fit?.m ?? row.diagnostics?.m_profile?.display_m ?? 2.4);
+  return `n ${n.toFixed(2)} / m ${m.toFixed(2)}`;
 }
 
 function parseFiniteText(id, label) {
@@ -151,6 +661,7 @@ function setDataPickerVisible(visible) {
   setHidden("dataPickerOverlay", !visible);
   if (visible) {
     setHidden("homePage", true);
+    setHidden("txtImportPage", true);
     setHidden("modelPage", true);
     setHidden("resultPage", true);
     setHidden("manualPage", true);
@@ -161,6 +672,7 @@ function setDataPickerVisible(visible) {
 
 function showHomePage() {
   setHidden("homePage", false);
+  setHidden("txtImportPage", true);
   setHidden("modelPage", true);
   setHidden("resultPage", true);
   setHidden("manualPage", true);
@@ -170,9 +682,27 @@ function showHomePage() {
   setStatus("Load JV/I-V data to begin.");
 }
 
+function showTxtImportPage() {
+  setHidden("homePage", true);
+  setHidden("txtImportPage", false);
+  setHidden("modelPage", true);
+  setHidden("resultPage", true);
+  setHidden("manualPage", true);
+  setHidden("savePage", true);
+  setHidden("appShell", true);
+  setHidden("dataPickerOverlay", true);
+  setStatus("Review parsed txt blocks.");
+  requestAnimationFrame(drawTxtPreview);
+}
+
 function modelSummaryText() {
   const selection = selectionFromCurrentFields();
   if (!selection) return "No data range selected.";
+  if (usesExcelVoltage()) {
+    const voltage = rangeFromFields("voltageColumn", "voltageStartRow", "voltageEndRow", "Voltage");
+    const voltageText = voltage?.range || "voltage column not set";
+    return `${indexToExcelColumn(selection.colIndex)}${selection.startRow}:${indexToExcelColumn(selection.colIndex)}${selection.endRow} | voltage ${voltageText}`;
+  }
   const voltageStart = $("voltageStart").value || "--";
   const voltageStep = $("voltageStep").value || "--";
   return `${indexToExcelColumn(selection.colIndex)}${selection.startRow}:${indexToExcelColumn(selection.colIndex)}${selection.endRow} | voltage start ${voltageStart}, step ${voltageStep}`;
@@ -180,14 +710,16 @@ function modelSummaryText() {
 
 function syncModelControlsFromFitControls() {
   $("modelFitMode").value = $("fitMode").value;
-  $("modelScanMToggle").checked = $("scanMToggle").checked;
+  $("modelScanMToggle").checked = false;
   $("modelCompareModelsToggle").checked = $("compareModelsToggle").checked;
+  $("modelPostFitDiagnosticsToggle").checked = $("postFitDiagnosticsToggle").checked;
 }
 
 function syncFitControlsFromModelControls() {
   $("fitMode").value = $("modelFitMode").value;
-  $("scanMToggle").checked = $("modelScanMToggle").checked;
+  $("scanMToggle").checked = false;
   $("compareModelsToggle").checked = $("modelCompareModelsToggle").checked;
+  $("postFitDiagnosticsToggle").checked = $("modelPostFitDiagnosticsToggle").checked;
   refreshFitModeUi();
 }
 
@@ -195,6 +727,7 @@ function showModelPage() {
   syncModelControlsFromFitControls();
   $("modelDataSummary").textContent = modelSummaryText();
   setHidden("homePage", true);
+  setHidden("txtImportPage", true);
   setHidden("modelPage", false);
   setHidden("resultPage", true);
   setHidden("manualPage", true);
@@ -205,46 +738,68 @@ function showModelPage() {
 }
 
 function showResultPage() {
+  const result = currentDisplayResult();
   setHidden("homePage", true);
+  setHidden("txtImportPage", true);
   setHidden("modelPage", true);
   setHidden("resultPage", false);
   setHidden("manualPage", true);
   setHidden("savePage", true);
   setHidden("dataPickerOverlay", true);
   setHidden("appShell", true);
-  setHidden("fitDecisionPanel", !(state.result && state.result.fit));
-  if (state.result) requestAnimationFrame(() => renderReviewResult(state.result));
+  setHidden("fitDecisionPanel", !(result && result.fit));
+  if (result) requestAnimationFrame(() => renderReviewResult(result));
 }
 
 function showManualPage() {
-  syncManualInputsFromResult();
+  cancelPendingLiveEvaluation();
+  cancelPendingManualEvaluation();
+  const source = currentDisplayResult();
+  state.manualDraftResult = source ? clonePlain(source) : null;
+  syncManualInputsFromResult(state.manualDraftResult);
   syncHiddenManualInputs();
   renderManualHistory();
-  $("manualLiveStatus").textContent = summarizeManualFit(state.result);
+  $("manualLiveStatus").textContent = summarizeManualFit(state.manualDraftResult);
   setHidden("homePage", true);
+  setHidden("txtImportPage", true);
   setHidden("modelPage", true);
   setHidden("resultPage", true);
   setHidden("manualPage", false);
   setHidden("savePage", true);
   setHidden("dataPickerOverlay", true);
   setHidden("appShell", true);
-  if (state.result?.fit?.series) requestAnimationFrame(() => drawFitChart(state.result.fit.series, "manualFitCanvas"));
+  if (state.manualDraftResult?.fit?.series) {
+    requestAnimationFrame(() => renderManualDraftResult(state.manualDraftResult));
+  }
+}
+
+function acceptManualDraft() {
+  cancelPendingManualEvaluation();
+  if (state.manualDraftResult?.fit) {
+    setDisplayResult(clonePlain(state.manualDraftResult), { accepted: true });
+    renderResult(currentDisplayResult(), { syncEditor: false });
+  }
+  showSavePage();
 }
 
 function showSavePage() {
+  if (!state.acceptedResult && currentDisplayResult()?.fit) {
+    state.acceptedResult = clonePlain(currentDisplayResult());
+  }
   updateSaveSystemQuality();
-  setHidden("homePage", true);
-  setHidden("modelPage", true);
-  setHidden("resultPage", true);
-  setHidden("manualPage", true);
   setHidden("savePage", false);
-  setHidden("dataPickerOverlay", true);
-  setHidden("appShell", true);
+  setTextIfPresent("savePageStatus", "Ready to save a training record or export a restorable fitpack.");
+  syncDeviceStackLabels();
+}
+
+function closeSavePage() {
+  setHidden("savePage", true);
 }
 
 function refreshFitModeUi() {
-  setHidden("mValuesField", !$("scanMToggle").checked);
-  setHidden("weightControls", currentFitMode() !== "weighted_regions");
+  $("scanMToggle").checked = false;
+  $("modelScanMToggle").checked = false;
+  setHidden("mValuesField", true);
 }
 
 function updateFileSelectionUi() {
@@ -268,22 +823,21 @@ function toggleRecordForm(visible) {
 }
 
 function renderAssistantMessages() {
-  const container = $("assistantMessages");
-  if (!state.assistantMessages.length) {
-    container.innerHTML = `
+  const html = !state.assistantMessages.length
+    ? `
       <div class="assistant-message assistant-bot">
         <strong>Local chat</strong>
-        <span>You can ask about collapse after window expansion, best m, weak parameters, or which region is limiting the fit.</span>
+        <span>You can ask about limiting voltage regions, weak parameters, or model candidates.</span>
       </div>
-    `;
-    return;
-  }
-  container.innerHTML = state.assistantMessages.map((item) => `
+    `
+    : state.assistantMessages.map((item) => `
     <div class="assistant-message ${item.role === "user" ? "assistant-user" : "assistant-bot"}">
       <strong>${item.role === "user" ? "You" : "Assistant"}</strong>
       <span>${escapeHtml(item.text || "")}</span>
     </div>
   `).join("");
+  setHtmlIfPresent("assistantMessages", html);
+  setHtmlIfPresent("reviewAssistantMessages", html);
 }
 
 function resetAssistantConversation() {
@@ -292,25 +846,25 @@ function resetAssistantConversation() {
 }
 
 function buildMValuesString() {
-  const start = parseFiniteText("mScanStart", "m scan start");
-  const end = parseFiniteText("mScanEnd", "m scan end");
-  const step = parseFiniteText("mScanStep", "m scan step");
+  const start = parseFiniteText("mScanStart", "exponent diagnostic start");
+  const end = parseFiniteText("mScanEnd", "exponent diagnostic end");
+  const step = parseFiniteText("mScanStep", "exponent diagnostic step");
   if (step <= 0) {
-    throw new Error("m scan step must be positive.");
+    throw new Error("Exponent diagnostic step must be positive.");
   }
   if (end < start) {
-    throw new Error("m scan end must be greater than or equal to start.");
+    throw new Error("Exponent diagnostic end must be greater than or equal to start.");
   }
 
   const values = [];
   for (let value = start; value <= end + step * 1e-6; value += step) {
     values.push(Number(value.toFixed(6)));
     if (values.length > 200) {
-      throw new Error("m scan produced too many candidates. Increase the step size.");
+      throw new Error("Exponent diagnostic produced too many candidates. Increase the step size.");
     }
   }
   if (!values.length) {
-    throw new Error("m scan range produced no candidate values.");
+    throw new Error("Exponent diagnostic range produced no candidate values.");
   }
   return values.join(", ");
 }
@@ -381,6 +935,22 @@ function rangeFromFields(columnId, startId, endId, label) {
     startRow: Number(start),
     endRow: Number(end),
     count: Number(end) - Number(start) + 1,
+  };
+}
+
+function rangeDetailsFromA1(range) {
+  const match = /^([A-Za-z]+)(\d+):([A-Za-z]+)(\d+)$/.exec(String(range || "").trim());
+  if (!match || match[1].toUpperCase() !== match[3].toUpperCase()) return null;
+  const startRow = Number(match[2]);
+  const endRow = Number(match[4]);
+  if (!Number.isInteger(startRow) || !Number.isInteger(endRow) || startRow <= 0 || endRow < startRow) return null;
+  return {
+    column: match[1].toUpperCase(),
+    colIndex: excelColumnToIndex(match[1]),
+    startRow,
+    endRow,
+    count: endRow - startRow + 1,
+    range: `${match[1].toUpperCase()}${startRow}:${match[1].toUpperCase()}${endRow}`,
   };
 }
 
@@ -469,14 +1039,33 @@ function parsePositiveInput(id, label) {
   return value;
 }
 
-function manualParamValues() {
+function paramValuesFromInputs(ids) {
   return {
-    j0: parsePositiveInput("editJ0", "J0"),
-    rs: parsePositiveInput("editRs", "Rs"),
-    rsh: parsePositiveInput("editRsh", "Rsh"),
-    k: parsePositiveInput("editK", "k"),
-    m: parsePositiveInput("editM", "m"),
+    j0: parsePositiveInput(ids.j0, "J0"),
+    rs: parsePositiveInput(ids.rs, "Rs"),
+    rsh: parsePositiveInput(ids.rsh, "Rsh"),
+    k: parsePositiveInput(ids.k, "k"),
+    m: parsePositiveInput(ids.m, "m"),
   };
+}
+
+function manualParamValues(source = "edit") {
+  if (source === "manual") {
+    return paramValuesFromInputs({
+      j0: "manualJ0",
+      rs: "manualRs",
+      rsh: "manualRsh",
+      k: "manualK",
+      m: "manualM",
+    });
+  }
+  return paramValuesFromInputs({
+    j0: "editJ0",
+    rs: "editRs",
+    rsh: "editRsh",
+    k: "editK",
+    m: "editM",
+  });
 }
 
 function paramsObjectToArray(params) {
@@ -489,8 +1078,8 @@ function manualMValue() {
   return String(parsePositiveInput("editM", "m"));
 }
 
-function appendManualParams(form) {
-  const params = manualParamValues();
+function appendManualParams(form, source = "edit") {
+  const params = manualParamValues(source);
   form.append("param_j0", String(params.j0));
   form.append("param_rs", String(params.rs));
   form.append("param_rsh", String(params.rsh));
@@ -501,20 +1090,97 @@ function formatParamInput(value) {
   return Number(value).toExponential(6);
 }
 
-function syncParamInputs(params, m) {
+function paramNamesFromDiagnostics(diagnostics = {}) {
+  const names = Array.isArray(diagnostics.param_names) ? diagnostics.param_names : [];
+  return names.length >= 4
+    ? names.slice(0, 4).map((item) => String(item || "").trim() || "--")
+    : defaultParamNamesFromContract();
+}
+
+function fitUsesStandardParams(diagnostics = {}) {
+  const names = paramNamesFromDiagnostics(diagnostics).map((item) => item.toLowerCase());
+  return ["j0", "rs", "rsh", "k"].every((name, index) => names[index] === name);
+}
+
+function currentManualSourceResult() {
+  return !$("manualPage")?.classList.contains("hidden") && state.manualDraftResult
+    ? state.manualDraftResult
+    : currentDisplayResult();
+}
+
+function currentManualNValue() {
+  const source = currentManualSourceResult();
+  const n = Number(source?.fit?.n);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function currentFitSupportsBaseManualEvaluation() {
+  const source = currentManualSourceResult();
+  const capability = source?.manual_capability;
+  return Boolean(capability && capability.can_evaluate === true);
+}
+
+function currentManualCapabilityMessage() {
+  const source = currentManualSourceResult();
+  const capability = source?.manual_capability;
+  if (capability && capability.reason) return String(capability.reason);
+  if (!capability) {
+    return "Manual live evaluation is disabled because this result payload does not declare manual_capability.can_evaluate.";
+  }
+  return "Manual live evaluation is disabled for this displayed model because it cannot be reproduced by the base J0/Rs/Rsh/k evaluator.";
+}
+
+function syncParamLabels(names) {
+  const labels = names.length >= 4 ? names : ["J0", "Rs", "Rsh", "k"];
+  setTextIfPresent("editLabelJ0", labels[0]);
+  setTextIfPresent("editLabelRs", labels[1]);
+  setTextIfPresent("editLabelRsh", labels[2]);
+  setTextIfPresent("editLabelK", labels[3]);
+  setTextIfPresent("manualLabelJ0", labels[0]);
+  setTextIfPresent("manualLabelRs", labels[1]);
+  setTextIfPresent("manualLabelRsh", labels[2]);
+  setTextIfPresent("manualLabelK", labels[3]);
+}
+
+function updateManualParamAvailability(diagnostics = {}) {
+  const standard = fitUsesStandardParams(diagnostics);
+  const baseManual = standard && currentFitSupportsBaseManualEvaluation();
+  const message = standard
+    ? "Wheel up increases the active parameter. Wheel down decreases it."
+    : "Manual refit is disabled for this promoted model because its parameters are not J0/Rs/Rsh/k.";
+  const blockedMessage = baseManual ? message : currentManualCapabilityMessage();
+  setTextIfPresent("manualLiveStatus", baseManual ? $("manualLiveStatus")?.textContent || "" : blockedMessage);
+  ["editJ0", "editRs", "editRsh", "editK", "editM", "manualJ0", "manualRs", "manualRsh", "manualK", "manualM"].forEach((id) => {
+    setDisabledIfPresent(id, !baseManual);
+  });
+  setDisabledIfPresent("liveAdjustToggle", !baseManual);
+  setDisabledIfPresent("optimizeFromParamsBtn", !baseManual);
+  setDisabledIfPresent("useFitParamsBtn", !baseManual);
+  setDisabledIfPresent("reviewManualFitBtn", !baseManual);
+  setDisabledIfPresent("manualFitBtn", !baseManual);
+  ["optimizeFromParamsBtn", "useFitParamsBtn", "reviewManualFitBtn", "manualFitBtn"].forEach((id) => {
+    const element = $(id);
+    if (element) element.title = baseManual ? "" : blockedMessage;
+  });
+}
+
+function syncParamInputs(params, m, diagnostics = {}) {
+  const names = paramNamesFromDiagnostics(diagnostics);
+  syncParamLabels(names);
   $("editJ0").value = Number(params[0]).toExponential(6);
   $("editRs").value = Number(params[1]).toExponential(6);
   $("editRsh").value = Number(params[2]).toExponential(6);
   $("editK").value = Number(params[3]).toExponential(6);
   $("editM").value = Number(m).toFixed(6).replace(/\.?0+$/, "");
+  updateManualParamAvailability(diagnostics);
 }
 
 function buildForm(options = {}) {
   const selection = dataSelectionFromFields();
   const fitMode = currentFitMode();
-  const scanM = $("scanMToggle").checked;
   const autoMode = fitMode === "auto";
-  const useStrategySweep = autoMode && !scanM;
+  const scanM = autoMode;
+  const useStrategySweep = autoMode;
   const fd = new FormData();
   fd.append("upload_id", state.uploadId || "");
   fd.append("sheet_name", $("sheetSelect").value);
@@ -534,9 +1200,12 @@ function buildForm(options = {}) {
   fd.append("forward_weight", $("forwardWeight").value);
   fd.append("high_forward_weight", $("highForwardWeight").value);
   fd.append("scan_m", scanM ? "true" : "false");
+  fd.append("scan_n", scanM ? "true" : "false");
   fd.append("use_best_m_after_scan", "true");
   fd.append("compare_models", $("compareModelsToggle").checked ? "true" : "false");
-  fd.append("m_values", scanM ? buildMValuesString() : "");
+  fd.append("post_fit_models", $("postFitDiagnosticsToggle").checked ? "true" : "false");
+  fd.append("m_values", scanM ? internalMProfileValues : "");
+  fd.append("n_values", scanM ? internalNProfileValues : "");
   fd.append("param_m", manualMValue());
   if (options.useInitialParams) {
     fd.append("use_initial_params", "true");
@@ -578,6 +1247,85 @@ async function getJson(url) {
 
 function cloneNumericArray(values) {
   return (values || []).map((value) => Number(value));
+}
+
+function hasCompleteSeries(series, key) {
+  const values = series?.[key] || [];
+  const voltage = series?.voltage || [];
+  return values.length > 0 && values.length === voltage.length;
+}
+
+function componentColumnsForSeries(series = {}) {
+  const columns = componentColumns.slice();
+  if (hasCompleteSeries(series, "recombination") && hasCompleteSeries(series, "diffusion")) {
+    const diodeIndex = columns.findIndex((column) => column.key === "diode");
+    columns.splice(Math.max(0, diodeIndex + 1), 0, ...m4ComponentColumns);
+  }
+  return columns;
+}
+
+function fitLegendItems(series = {}) {
+  const base = [
+    { key: "measured", label: "Measured" },
+    { key: "fitted", label: "Fitted" },
+  ];
+  if (hasCompleteSeries(series, "recombination") && hasCompleteSeries(series, "diffusion")) {
+    return [
+      ...base,
+      { key: "recombination", label: "Recombination" },
+      { key: "diffusion", label: "Diffusion" },
+      { key: "ohmic", label: "Ohmic" },
+    ];
+  }
+  return [
+    ...base,
+    { key: "diode", label: "Diode" },
+    { key: "ohmic", label: "Ohmic" },
+    { key: "nonohmic", label: "Non-ohmic" },
+  ];
+}
+
+function renderFitLegend(series = {}, legendId = "fitLegend") {
+  const legend = $(legendId);
+  if (!legend) return;
+  legend.innerHTML = fitLegendItems(series)
+    .map((item) => `<span><i class="swatch ${item.key}"></i>${escapeHtml(item.label)}</span>`)
+    .join("");
+}
+
+function renderFitLegends(series = {}) {
+  renderFitLegend(series, "fitLegend");
+  renderFitLegend(series, "reviewFitLegend");
+}
+
+function componentSeriesPayload(result = currentAcceptedResult()) {
+  const normalized = normalizeResultSeries(result);
+  const series = normalized?.fit?.series || normalized?.series || {};
+  const data = {};
+  const columns = componentColumnsForSeries(series);
+  columns.forEach((column) => {
+    data[column.key] = cloneNumericArray(series[column.key]);
+  });
+
+  const requiredLengths = requiredComponentKeys.map((key) => data[key].length);
+  if (requiredLengths.some((length) => length <= 0)) {
+    throw new Error("Current fit has no complete current-component series. Run or evaluate the fit again before saving.");
+  }
+
+  const pointCount = requiredLengths[0];
+  if (!requiredLengths.every((length) => length === pointCount)) {
+    throw new Error("Current fit component arrays have inconsistent lengths. Run or evaluate the fit again before saving.");
+  }
+
+  Object.keys(data).forEach((key) => {
+    data[key] = data[key].length === pointCount ? data[key].slice() : data[key].slice(0, pointCount);
+  });
+
+  return {
+    point_count: pointCount,
+    columns: columns.map((column) => ({ ...column })),
+    data,
+  };
 }
 
 function datasetKey(result) {
@@ -653,14 +1401,17 @@ function currentDataSelectionPayload() {
 
 function currentAnalysisSettingsPayload() {
   const fitMode = currentFitMode();
-  const scanM = $("scanMToggle").checked;
+  const scanM = fitMode === "auto";
   return {
     fit_strategy: fitMode,
-    sweep_strategies: fitMode === "auto" && !scanM,
+    sweep_strategies: fitMode === "auto",
     scan_m: scanM,
+    scan_n: scanM,
     use_best_m_after_scan: true,
     compare_models: $("compareModelsToggle").checked,
-    m_values: scanM ? buildMValuesString() : "",
+    post_fit_models: $("postFitDiagnosticsToggle").checked,
+    m_values: scanM ? internalMProfileValues : "",
+    n_values: scanM ? internalNProfileValues : "",
     region_weights: {
       reverse: Number($("reverseWeight").value),
       near_zero: Number($("nearZeroWeight").value),
@@ -670,15 +1421,38 @@ function currentAnalysisSettingsPayload() {
   };
 }
 
+function deviceStackPayload() {
+  return state.deviceLayers.map((layer, index) => ({
+    index,
+    role: layer.role || "modifier",
+    name: String(layer.name || "").trim(),
+    thickness_nm: String(layer.thickness_nm || "").trim(),
+    absorption_peak_nm: String(layer.absorption_peak_nm || "").trim(),
+  })).filter((layer) => layer.name);
+}
+
+function deviceStackText(layers = deviceStackPayload()) {
+  return layers.map((layer) => layer.name).join(" / ");
+}
+
+function agingDaysValue() {
+  const value = Number($("saveAgingDays")?.value || 0);
+  return Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
+}
+
 function currentSampleContextPayload() {
+  const stack = deviceStackPayload();
+  const agingDays = agingDaysValue();
   return {
     sample_id: $("sampleId").value.trim(),
     batch: $("sampleBatch").value.trim(),
     role: "unknown",
-    structure: "",
-    process: "",
-    expected_outcome: "",
+    structure: deviceStackText(stack),
+    process: agingDays ? `aging ${agingDays} day(s)` : "",
+    expected_outcome: agingDays ? "aging_test" : "",
     comparison_group: $("comparisonGroup").value.trim(),
+    device_stack: stack,
+    aging_days: agingDays,
   };
 }
 
@@ -703,8 +1477,97 @@ function currentLabelPayload() {
   };
 }
 
+function fitSnapshot(result) {
+  const fit = result?.fit || {};
+  const params = fit.params || [];
+  return {
+    params: {
+      J0: Number(params[0]),
+      Rs: Number(params[1]),
+      Rsh: Number(params[2]),
+      k: Number(params[3]),
+      m: Number(fit.m),
+    },
+    stats: {
+      mean: Number(fit.stats?.mean),
+      max: Number(fit.stats?.max),
+      median: Number(fit.stats?.median),
+    },
+    diagnostics: {
+      worst_region: fit.diagnostics?.region_stats?.worst_region || null,
+      boundary_hit_count: (fit.diagnostics?.boundary_hits || []).length,
+      warning_count: (fit.diagnostics?.warnings || []).length,
+    },
+  };
+}
+
+function logDelta(finalValue, initialValue) {
+  if (!Number.isFinite(finalValue) || !Number.isFinite(initialValue) || finalValue <= 0 || initialValue <= 0) return null;
+  return Math.log10(finalValue / initialValue);
+}
+
+function fitDeltaPayload() {
+  const initial = fitSnapshot(state.autoFitResult || currentDisplayResult());
+  const final = fitSnapshot(currentAcceptedResult());
+  const paramNames = ["J0", "Rs", "Rsh", "k"];
+  const parameterChanges = paramNames.map((name) => {
+    const before = initial.params[name];
+    const after = final.params[name];
+    const delta = logDelta(after, before);
+    return {
+      parameter: name,
+      initial: before,
+      final: after,
+      log10_ratio: delta,
+      direction: delta === null ? "unknown" : delta > 0 ? "increased" : delta < 0 ? "decreased" : "unchanged",
+    };
+  });
+  parameterChanges.push({
+    parameter: "m",
+    initial: initial.params.m,
+    final: final.params.m,
+    delta: Number.isFinite(final.params.m) && Number.isFinite(initial.params.m) ? final.params.m - initial.params.m : null,
+    direction:
+      Number.isFinite(final.params.m) && Number.isFinite(initial.params.m)
+        ? final.params.m > initial.params.m ? "increased" : final.params.m < initial.params.m ? "decreased" : "unchanged"
+        : "unknown",
+  });
+  const ranked = parameterChanges
+    .map((item) => ({
+      ...item,
+      magnitude: Math.abs(item.log10_ratio ?? item.delta ?? 0),
+    }))
+    .sort((a, b) => b.magnitude - a.magnitude);
+  return {
+    initial,
+    final,
+    parameter_changes: parameterChanges,
+    dominant_changes: ranked.slice(0, 3).map(({ magnitude, ...item }) => item),
+    stats_delta: {
+      mean: Number.isFinite(final.stats.mean) && Number.isFinite(initial.stats.mean) ? final.stats.mean - initial.stats.mean : null,
+      max: Number.isFinite(final.stats.max) && Number.isFinite(initial.stats.max) ? final.stats.max - initial.stats.max : null,
+    },
+    manual_checkpoint_count: state.manualHistory.length,
+  };
+}
+
+function trainingSummaryPayload() {
+  const delta = fitDeltaPayload();
+  return {
+    device_stack: deviceStackPayload(),
+    aging_days: agingDaysValue(),
+    manual_adjusted: state.manualHistory.length > 0,
+    manual_checkpoint_count: state.manualHistory.length,
+    dominant_parameter_changes: delta.dominant_changes,
+    final_worst_region: delta.final.diagnostics.worst_region,
+    final_quality: $("labelQuality").value,
+    recommended_training_use: $("labelQuality").value === "reject" ? "exclude_or_negative_example" : "candidate_training_example",
+  };
+}
+
 function buildRecordPayload() {
-  if (!state.result || !state.result.fit) {
+  const result = currentAcceptedResult();
+  if (!result || !result.fit) {
     throw new Error("Run or evaluate a fit before saving a record.");
   }
   return {
@@ -714,8 +1577,11 @@ function buildRecordPayload() {
     analysis_settings: currentAnalysisSettingsPayload(),
     manual_parameters: manualParamValues(),
     manual_history: manualHistoryPayload(),
+    fit_delta: fitDeltaPayload(),
+    training_summary: trainingSummaryPayload(),
+    component_series: componentSeriesPayload(),
     labels: currentLabelPayload(),
-    result: state.result,
+    result,
   };
 }
 
@@ -744,7 +1610,8 @@ function validateRecordPayloadInputs() {
 }
 
 function buildRecommendationPayload() {
-  if (!state.result || !state.result.fit) {
+  const result = currentDisplayResult();
+  if (!result || !result.fit) {
     throw new Error("Run or evaluate a fit before requesting recommendations.");
   }
   return {
@@ -753,34 +1620,56 @@ function buildRecommendationPayload() {
     analysis_settings: currentAnalysisSettingsPayload(),
     manual_parameters: manualParamValues(),
     labels: currentLabelPayload(),
-    result: state.result,
+    result,
   };
 }
 
 function buildAssistantPayload(question) {
-  if (!state.result || !state.result.fit) {
+  const result = currentDisplayResult();
+  if (!result || !result.fit) {
     throw new Error("Run a fit before asking the local assistant.");
   }
   return {
     question,
-    result: state.result,
+    result,
     history: state.assistantMessages.slice(-8),
   };
+}
+
+async function sendAssistantQuestion(questionInputId = "assistantQuestion", sendButtonId = "assistantSendBtn") {
+  const input = $(questionInputId);
+  const question = String(input.value || "").trim();
+  if (!question) return;
+  const button = $(sendButtonId);
+  if (button) button.disabled = true;
+  state.assistantMessages.push({ role: "user", text: question });
+  input.value = "";
+  renderAssistantMessages();
+  try {
+    const payload = await postJson("/api/assistant/chat", buildAssistantPayload(question));
+    state.assistantMessages.push({ role: "assistant", text: payload.answer || payload.message || "No answer." });
+    renderAssistantMessages();
+  } finally {
+    if (button) button.disabled = false;
+  }
 }
 
 async function saveCurrentRecord() {
   validateRecordPayloadInputs();
   const payload = buildRecordPayload();
-  $("saveRecordBtn").disabled = true;
+  setDisabledIfPresent("saveRecordBtn", true);
+  setDisabledIfPresent("saveAcceptedRecordBtn", true);
   setStatus("Saving labeled fitting record...");
   try {
     const response = await postJson("/api/records", payload);
     $("recordStatus").textContent = response.record_path;
+    $("savePageStatus").textContent = `Saved: ${response.record_path}`;
     toggleRecordForm(false);
     await refreshRecords();
     setStatus("Fitting record saved.");
   } finally {
-    $("saveRecordBtn").disabled = false;
+    setDisabledIfPresent("saveRecordBtn", false);
+    setDisabledIfPresent("saveAcceptedRecordBtn", false);
   }
 }
 
@@ -807,8 +1696,99 @@ async function refreshRecords() {
 }
 
 function filenameFromDisposition(disposition, fallback) {
+  const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(disposition || "");
+  if (utf8Match) {
+    try {
+      return decodeURIComponent(utf8Match[1]);
+    } catch {
+      return utf8Match[1];
+    }
+  }
   const match = /filename="?([^";]+)"?/i.exec(disposition || "");
   return match ? match[1] : fallback;
+}
+
+function safeDownloadStem(value, fallback) {
+  return (String(value || fallback).replace(/[^A-Za-z0-9_.-]+/g, "_").replace(/^_+|_+$/g, "") || fallback);
+}
+
+function closeExportMenus() {
+  document.querySelectorAll(".export-menu[open]").forEach((menu) => {
+    menu.removeAttribute("open");
+  });
+}
+
+function csvCell(value) {
+  if (value === null || value === undefined || (typeof value === "number" && Number.isNaN(value))) return "";
+  const text = String(value);
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function componentSeriesCsv(componentSeries) {
+  const columns = componentSeries.columns || componentColumns;
+  const data = componentSeries.data || {};
+  const lines = [columns.map((column) => csvCell(column.label)).join(",")];
+  for (let index = 0; index < componentSeries.point_count; index += 1) {
+    lines.push(columns.map((column) => csvCell(data[column.key]?.[index])).join(","));
+  }
+  return lines.join("\r\n");
+}
+
+function exportComponentsCsv() {
+  const componentSeries = componentSeriesPayload();
+  const blob = new Blob([componentSeriesCsv(componentSeries)], { type: "text/csv;charset=utf-8" });
+  const link = document.createElement("a");
+  const sample = $("saveSampleId")?.value.trim() || currentSampleContextPayload().sample_id || "fit-components";
+  link.href = URL.createObjectURL(blob);
+  link.download = `${safeDownloadStem(sample, "fit-components")}_components.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(link.href);
+  setStatus("Component CSV export started.");
+}
+
+async function postJsonBlob(url, payload, fallbackName) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    let message = "Download failed.";
+    try {
+      const body = await response.json();
+      message = body.detail || body.error || message;
+    } catch {
+      message = await response.text();
+    }
+    throw new Error(message);
+  }
+  const blob = await response.blob();
+  const link = document.createElement("a");
+  const objectUrl = URL.createObjectURL(blob);
+  link.href = objectUrl;
+  link.download = filenameFromDisposition(response.headers.get("content-disposition"), fallbackName);
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objectUrl);
+}
+
+async function exportComponentsXlsx() {
+  const componentSeries = componentSeriesPayload();
+  const sampleContext = currentSampleContextPayload();
+  const sample = $("saveSampleId")?.value.trim() || sampleContext.sample_id || "fit-components";
+  await postJsonBlob(
+    "/api/export/components-xlsx",
+    {
+      component_series: componentSeries,
+      sample_context: sampleContext,
+      sample_name: sample,
+    },
+    `${safeDownloadStem(sample, "fit-components")}_components.xlsx`,
+  );
+  setStatus("Component XLSX export started.");
 }
 
 async function downloadBlob(url, fallbackName) {
@@ -847,7 +1827,8 @@ async function exportDataPackage() {
 }
 
 function buildFitpackPayload() {
-  if (!state.result || !state.result.fit) {
+  const result = currentAcceptedResult();
+  if (!result || !result.fit) {
     throw new Error("Run a fit before exporting a fitpack.");
   }
   let dataSelection = {};
@@ -856,7 +1837,7 @@ function buildFitpackPayload() {
     dataSelection = currentDataSelectionPayload();
     analysisSettings = currentAnalysisSettingsPayload();
   } catch {
-    dataSelection = state.result.dataset || {};
+    dataSelection = result.dataset || {};
   }
   return {
     type: "jv-fitpack",
@@ -865,7 +1846,15 @@ function buildFitpackPayload() {
     data_selection: dataSelection,
     analysis_settings: analysisSettings,
     manual_history: manualHistoryPayload(),
-    result: state.result,
+    manual_checkpoints: clonePlain(state.manualHistory),
+    auto_fit_baseline: clonePlain(state.autoFitResult || result),
+    record_context: {
+      sample_context: currentSampleContextPayload(),
+      labels: currentLabelPayload(),
+      fit_delta: fitDeltaPayload(),
+      training_summary: trainingSummaryPayload(),
+    },
+    result,
   };
 }
 
@@ -875,7 +1864,7 @@ function exportFitpack() {
   const link = document.createElement("a");
   const sample = currentSampleContextPayload().sample_id || "fit-session";
   link.href = URL.createObjectURL(blob);
-  link.download = `${sample.replace(/[^A-Za-z0-9_.-]+/g, "_")}.fitpack.json`;
+  link.download = `${safeDownloadStem(sample, "fit-session")}.fitpack.json`;
   document.body.appendChild(link);
   link.click();
   link.remove();
@@ -902,20 +1891,457 @@ function restoreSelectionFromFitpack(selection) {
   syncGeneratedVoltageEnd();
 }
 
+function restoreManualHistoryFromFitpack(payload) {
+  const checkpoints = Array.isArray(payload.manual_checkpoints) ? payload.manual_checkpoints : [];
+  if (!checkpoints.length && Array.isArray(payload.manual_history)) {
+    state.manualHistory = payload.manual_history
+      .filter((item) => item && item.params)
+      .map((item, index) => ({
+        ...item,
+        id: `record_${Date.now()}_${index}`,
+        created_at: item.created_at || "Imported",
+        result: null,
+      }))
+      .slice(0, 24);
+    state.manualHistoryActiveId = null;
+    return;
+  }
+  state.manualHistory = checkpoints
+    .filter((item) => item && item.params && item.result?.fit)
+    .map((item, index) => ({
+      ...item,
+      id: item.id || `fitpack_${Date.now()}_${index}`,
+      created_at: item.created_at || "Imported",
+    }))
+    .slice(0, 24);
+  state.manualHistoryActiveId = state.manualHistory[0]?.id || null;
+}
+
 async function importFitpackFile(file) {
   if (!file) return;
+  setStatus("Opening saved fit file...");
   const text = await file.text();
   const payload = JSON.parse(text);
-  if (payload.type !== "jv-fitpack" || !payload.result || !payload.result.fit) {
-    throw new Error("This file is not a valid fitpack.");
+  const isFitpack = payload.type === "jv-fitpack";
+  if (!isFitpack) {
+    throw new Error("Only .fitpack.json files can be reopened here. Training record JSON is for dataset collection and is not a restorable session file.");
   }
-  state.result = payload.result;
+  if (!payload.result || !payload.result.fit) {
+    throw new Error("This fitpack does not contain a saved fit result.");
+  }
+  normalizeResultSeries(payload.result);
+  normalizeResultSeries(payload.auto_fit_baseline);
+  setDisplayResult(payload.result);
+  state.autoFitResult = clonePlain(payload.auto_fit_baseline || payload.result);
+  state.acceptedResult = clonePlain(payload.result);
+  state.manualDraftResult = null;
   state.fixedMeasured = null;
   state.plotScale = null;
-  restoreSelectionFromFitpack(payload.data_selection);
-  renderResult(state.result);
+  state.txtImport = null;
+  state.txtSelectedBlockIds = new Set();
+  state.assistantMessages = [];
+  restoreSelectionFromFitpack(payload.data_selection || payload.result.dataset);
+  restoreManualHistoryFromFitpack(payload);
+  renderAssistantMessages();
+  renderResult(currentDisplayResult());
   showResultPage();
   setStatus("Fitpack loaded.");
+}
+
+async function importTxtFile(file) {
+  if (!file) return;
+  const fd = new FormData();
+  fd.append("file", file);
+  setStatus("Parsing txt file...");
+  setLoading(true, "Parsing TXT...", "Detecting blocks, columns, and parser diagnostics.");
+  try {
+    const payload = await postForm("/api/txt-import/parse", fd);
+    state.txtImport = {
+      uploadId: payload.upload_id,
+      fileName: file.name,
+      txt: payload.txt,
+    };
+    state.txtSelectedBlockIds = new Set();
+    const firstOk = (payload.txt.blocks || []).find((block) => block.status === "ok");
+    if (firstOk) state.txtSelectedBlockIds.add(firstOk.id);
+    state.uploadId = null;
+    clearFitResultState();
+    state.fixedMeasured = null;
+    state.plotScale = null;
+    state.dataGrid = null;
+    state.gridSelection = null;
+    state.txtFitRangeBlockId = null;
+    state.txtFitRangeTouched = false;
+    renderTxtImport();
+    showTxtImportPage();
+    setStatus(`TXT parsed: ${payload.txt.ok_blocks || 0} usable block(s).`);
+  } finally {
+    setLoading(false);
+  }
+}
+
+function txtBlocks() {
+  return state.txtImport?.txt?.blocks || [];
+}
+
+function selectedTxtBlocks(options = {}) {
+  const requireOk = options.requireOk !== false;
+  return txtBlocks().filter((block) => state.txtSelectedBlockIds.has(block.id) && (!requireOk || block.status === "ok"));
+}
+
+function txtBlockVoltageBounds(block) {
+  const values = (block?.series?.voltage || []).map(Number).filter(Number.isFinite);
+  if (!values.length) return null;
+  return { min: Math.min(...values), max: Math.max(...values) };
+}
+
+function formatTxtRangeInputValue(value) {
+  if (!Number.isFinite(Number(value))) return "";
+  return String(Number(Number(value).toPrecision(9)));
+}
+
+function setTxtFitRangeInputs(block) {
+  const bounds = txtBlockVoltageBounds(block);
+  const minInput = $("txtFitVoltageMin");
+  const maxInput = $("txtFitVoltageMax");
+  if (!minInput || !maxInput) return;
+  minInput.value = bounds ? formatTxtRangeInputValue(bounds.min) : "";
+  maxInput.value = bounds ? formatTxtRangeInputValue(bounds.max) : "";
+}
+
+function syncTxtFitRangeToSelection(options = {}) {
+  const blocks = selectedTxtBlocks();
+  const minInput = $("txtFitVoltageMin");
+  const maxInput = $("txtFitVoltageMax");
+  const fullButton = $("txtFitFullRangeBtn");
+  if (!minInput || !maxInput) return;
+
+  const disabled = blocks.length !== 1;
+  minInput.disabled = disabled;
+  maxInput.disabled = disabled;
+  if (fullButton) fullButton.disabled = disabled;
+  if (disabled) {
+    minInput.value = "";
+    maxInput.value = "";
+    state.txtFitRangeBlockId = null;
+    state.txtFitRangeTouched = false;
+    return;
+  }
+
+  const block = blocks[0];
+  const changedBlock = state.txtFitRangeBlockId !== block.id;
+  if (options.force || changedBlock || !state.txtFitRangeTouched) {
+    setTxtFitRangeInputs(block);
+    state.txtFitRangeTouched = false;
+  }
+  state.txtFitRangeBlockId = block.id;
+}
+
+function parseTxtFitVoltageInput(id, label, options = {}) {
+  const raw = ($(id)?.value || "").trim();
+  if (!raw) return null;
+  const value = Number(raw);
+  if (!Number.isFinite(value)) {
+    if (options.strict) throw new Error(`${label} must be a finite voltage value.`);
+    return null;
+  }
+  return value;
+}
+
+function currentTxtFitVoltageRange(block, options = {}) {
+  const minValue = parseTxtFitVoltageInput("txtFitVoltageMin", "Minimum fit voltage", options);
+  const maxValue = parseTxtFitVoltageInput("txtFitVoltageMax", "Maximum fit voltage", options);
+  if (minValue === null && maxValue === null) return null;
+  const requestedLower = Math.min(
+    minValue === null ? maxValue : minValue,
+    maxValue === null ? minValue : maxValue,
+  );
+  const requestedUpper = Math.max(
+    minValue === null ? maxValue : minValue,
+    maxValue === null ? minValue : maxValue,
+  );
+  const bounds = txtBlockVoltageBounds(block);
+  const lower = minValue === null ? bounds?.min : requestedLower;
+  const upper = maxValue === null ? bounds?.max : requestedUpper;
+  const voltage = (block?.series?.voltage || []).map(Number);
+  const selectedCount = voltage.filter((value) => {
+    if (!Number.isFinite(value)) return false;
+    if (minValue !== null && maxValue !== null) return value >= requestedLower && value <= requestedUpper;
+    if (minValue !== null) return value >= minValue;
+    return value <= maxValue;
+  }).length;
+  const label = minValue === null
+    ? `<= ${formatSci(maxValue)} V`
+    : maxValue === null
+      ? `>= ${formatSci(minValue)} V`
+      : `${formatSci(requestedLower)} to ${formatSci(requestedUpper)} V`;
+  return {
+    voltage_min: minValue === null ? null : (maxValue === null ? minValue : requestedLower),
+    voltage_max: maxValue === null ? null : (minValue === null ? maxValue : requestedUpper),
+    lower,
+    upper,
+    selectedCount,
+    label,
+  };
+}
+
+function formatRange(range) {
+  if (!range || range.length !== 2) return "--";
+  return `${formatSci(range[0])} to ${formatSci(range[1])}`;
+}
+
+function formatTxtLambda(value) {
+  if (value === null || value === undefined || value === "") return "--";
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? String(Number(numeric.toPrecision(6))) : String(value);
+}
+
+function txtBlockSubtitle(block) {
+  const yKind = block.columns?.y_kind || "Y";
+  const yLabel = block.columns?.y ? `${yKind}: ${block.columns.y}` : yKind;
+  const parts = [
+    block.mode || "unknown",
+    block.lambda_nm === null || block.lambda_nm === undefined ? null : `${Number(block.lambda_nm).toPrecision(6)} nm`,
+    yLabel,
+  ].filter(Boolean);
+  return parts.join(" | ");
+}
+
+function renderTxtImport() {
+  const parsed = state.txtImport?.txt;
+  if (!parsed) return;
+  $("txtImportMeta").textContent = `${state.txtImport.fileName || parsed.filename || "TXT"} | ${parsed.format} | ${parsed.ok_blocks || 0}/${parsed.total_blocks || 0} usable`;
+  $("txtBlockCount").textContent = `${parsed.total_blocks || 0} parsed`;
+  syncTxtFitRangeToSelection();
+  renderTxtBlockList();
+  renderTxtDiagnostics();
+  drawTxtPreview();
+}
+
+function renderTxtBlockList() {
+  const blocks = txtBlocks();
+  if (!blocks.length) {
+    $("txtBlockList").innerHTML = '<div class="preview-empty">No txt blocks parsed.</div>';
+    return;
+  }
+  $("txtBlockList").innerHTML = blocks.map((block) => {
+    const checked = state.txtSelectedBlockIds.has(block.id) ? "checked" : "";
+    const disabled = block.status === "ok" ? "" : "disabled";
+    const selected = checked ? " is-selected" : "";
+    const hasError = block.status === "ok" ? "" : " has-error";
+    const warningCount = (block.diagnostics || []).filter((item) => item.level !== "info").length;
+    const warning = warningCount ? `<div class="txt-block-warning">${warningCount} diagnostic item(s)</div>` : "";
+    return `
+      <label class="txt-block-row${selected}${hasError}" data-txt-row="${escapeHtml(block.id)}">
+        <input data-txt-block="${escapeHtml(block.id)}" type="checkbox" ${checked} ${disabled} />
+        <div class="txt-block-main">
+          <div class="txt-block-title">
+            <strong>${escapeHtml(block.name || block.id)}</strong>
+            <span>${escapeHtml(block.status || "unknown")}</span>
+          </div>
+          <div class="txt-block-meta">${escapeHtml(txtBlockSubtitle(block))} | ${block.point_count || 0} pts</div>
+          <div class="txt-block-ranges">
+            <span>V ${escapeHtml(formatRange(block.voltage_range))}</span>
+            <span>Y ${escapeHtml(formatRange(block.current_range))}</span>
+          </div>
+          ${warning}
+        </div>
+      </label>
+    `;
+  }).join("");
+}
+
+function renderTxtDiagnostics() {
+  const parsed = state.txtImport?.txt;
+  if (!parsed) return;
+  const items = [...(parsed.diagnostics || [])];
+  for (const block of txtBlocks()) {
+    const blockItems = (block.diagnostics || []).filter((item) => item.level !== "info");
+    for (const item of blockItems) {
+      items.push({
+        ...item,
+        message: `${block.name || block.id}: ${item.message || "Parser diagnostic"}`,
+        excerpt: item.excerpt || block.raw_excerpt || "",
+      });
+    }
+  }
+  if (!items.length) {
+    $("txtDiagnosticsList").innerHTML = '<div class="preview-empty">No diagnostics yet.</div>';
+    return;
+  }
+  $("txtDiagnosticsList").innerHTML = items.slice(0, 80).map((item) => {
+    const level = item.level || "info";
+    const line = item.line ? ` line ${item.line}` : "";
+    const samples = item.samples
+      ? `<pre>${escapeHtml(JSON.stringify(item.samples, null, 2))}</pre>`
+      : "";
+    const excerpt = item.excerpt ? `<pre>${escapeHtml(item.excerpt)}</pre>` : "";
+    return `
+      <div class="txt-diagnostic-item ${escapeHtml(level)}">
+        <strong>${escapeHtml(level.toUpperCase())}${escapeHtml(line)}</strong>
+        <span>${escapeHtml(item.message || "")}</span>
+        ${samples || excerpt}
+      </div>
+    `;
+  }).join("");
+}
+
+function updateTxtSelectionFromInputs() {
+  const next = new Set();
+  document.querySelectorAll("[data-txt-block]").forEach((input) => {
+    if (input.checked && !input.disabled) next.add(input.dataset.txtBlock);
+  });
+  state.txtSelectedBlockIds = next;
+  syncTxtFitRangeToSelection({ force: true });
+  renderTxtBlockList();
+  renderTxtDiagnostics();
+  drawTxtPreview();
+}
+
+function txtTransformFactory(blocks) {
+  const allY = blocks.flatMap((block) => block.series?.y || []).filter(Number.isFinite);
+  const positives = allY.map((value) => Math.abs(value)).filter((value) => value > 0);
+  const maxAbs = positives.length ? Math.max(...positives) : 1;
+  const minPositive = positives.length ? Math.min(...positives) : 1e-12;
+  const linthresh = Math.max(minPositive, maxAbs * 1e-4, 1e-14);
+  if (state.txtScale === "log_abs") {
+    const floor = Math.max(minPositive * 0.2, 1e-30);
+    return {
+      label: "log abs current",
+      y: (value) => Math.log10(Math.max(Math.abs(value), floor)),
+      tick: (value) => `1e${Math.round(value)}`,
+    };
+  }
+  if (state.txtScale === "symlog") {
+    return {
+      label: "signed log current",
+      y: (value) => Math.sign(value) * Math.log10(1 + Math.abs(value) / linthresh),
+      tick: (value) => formatSci(Math.sign(value) * linthresh * (10 ** Math.abs(value) - 1)),
+    };
+  }
+  return {
+    label: "current",
+    y: (value) => value,
+    tick: (value) => formatSci(value),
+  };
+}
+
+function drawTxtPreview() {
+  const canvas = $("txtPreviewCanvas");
+  if (!canvas || $("txtImportPage").classList.contains("hidden")) return;
+  const prepared = prepareCanvas(canvas);
+  if (!prepared) return;
+  const { ctx, width, height } = prepared;
+  const blocks = selectedTxtBlocks();
+  if (!blocks.length) {
+    ctx.fillStyle = colors.muted;
+    ctx.font = "13px Segoe UI, Arial";
+    ctx.fillText("Select one or more usable blocks to preview.", 24, 34);
+    $("txtPreviewReadout").textContent = "No usable block selected.";
+    return;
+  }
+
+  const transform = txtTransformFactory(blocks);
+  const series = blocks.map((block) => {
+    const voltage = (block.series?.voltage || []).map(Number);
+    const y = (block.series?.y || []).map(Number);
+    return { block, voltage, y, ty: y.map(transform.y) };
+  });
+  const allX = series.flatMap((item) => item.voltage).filter(Number.isFinite);
+  const allY = series.flatMap((item) => item.ty).filter(Number.isFinite);
+  if (!allX.length || !allY.length) return;
+
+  let minX = Math.min(...allX);
+  let maxX = Math.max(...allX);
+  let minY = Math.min(...allY);
+  let maxY = Math.max(...allY);
+  if (minX === maxX) {
+    minX -= 0.5;
+    maxX += 0.5;
+  }
+  if (minY === maxY) {
+    const pad = Math.abs(minY || 1) * 0.08;
+    minY -= pad;
+    maxY += pad;
+  } else {
+    const pad = (maxY - minY) * 0.08;
+    minY -= pad;
+    maxY += pad;
+  }
+
+  const box = { left: 78, top: 42, width: width - 114, height: height - 116 };
+  const scale = {
+    x: (x) => box.left + ((x - minX) / (maxX - minX)) * box.width,
+    y: (y) => box.top + (1 - ((y - minY) / (maxY - minY))) * box.height,
+  };
+  drawAxes(ctx, box, {
+    x: "Voltage (V)",
+    y: transform.label,
+    title: "TXT JV preview",
+  });
+  drawXTicks(ctx, box, minX, maxX);
+  drawLinearYTicks(ctx, box, minY, maxY, 5, transform.tick);
+
+  const fitRange = blocks.length === 1 ? currentTxtFitVoltageRange(blocks[0]) : null;
+  if (fitRange && Number.isFinite(fitRange.lower) && Number.isFinite(fitRange.upper)) {
+    const left = Math.max(box.left, Math.min(box.left + box.width, scale.x(fitRange.lower)));
+    const right = Math.max(box.left, Math.min(box.left + box.width, scale.x(fitRange.upper)));
+    ctx.fillStyle = "rgba(37, 99, 235, 0.08)";
+    ctx.fillRect(Math.min(left, right), box.top, Math.abs(right - left), box.height);
+  }
+
+  const palette = ["#2563eb", "#dc2626", "#15803d", "#d97706", "#7c3aed", "#0891b2", "#be123c", "#4d7c0f"];
+  withClip(ctx, box, () => {
+    series.forEach((item, index) => {
+      drawLinearLine(ctx, item.voltage, item.ty, scale, palette[index % palette.length], {
+        lineWidth: blocks.length > 12 ? 1.1 : 1.7,
+      });
+    });
+  });
+  const rangeText = fitRange ? ` | fit V ${fitRange.label} | ${fitRange.selectedCount} pts` : "";
+  $("txtPreviewReadout").textContent = `Previewing ${blocks.length} block(s) | ${state.txtScale}${rangeText}`;
+}
+
+async function activateSelectedTxtBlock() {
+  const blocks = selectedTxtBlocks();
+  if (blocks.length !== 1) {
+    throw new Error("Select exactly one usable txt block before sending it to the fit workflow.");
+  }
+  const block = blocks[0];
+  const fitRange = currentTxtFitVoltageRange(block, { strict: true });
+  setLoading(true, "Preparing block...", "Converting the selected txt block into the existing CSV import flow.");
+  try {
+    const payload = await postJson("/api/txt-import/activate", {
+      upload_id: state.txtImport?.uploadId,
+      block_id: block.id,
+      voltage_min: fitRange?.voltage_min ?? null,
+      voltage_max: fitRange?.voltage_max ?? null,
+    });
+    const activatedBlock = payload.block || block;
+    state.uploadId = payload.upload_id;
+    state.selectedFileName = `${block.name || block.id}.csv`;
+    clearFitResultState();
+    state.fixedMeasured = null;
+    state.plotScale = null;
+    state.manualHistory = [];
+    state.manualHistoryActiveId = null;
+    renderFileInfo(payload.file);
+    applySelectionPayload(payload.selection || {
+      voltage_range: `A1:A${block.point_count || 0}`,
+      current_range: `B1:B${block.point_count || 0}`,
+      cell_range: "",
+      sheet_name: "",
+    });
+    refreshVoltageModeUi();
+    updateColumnSuggestions();
+    await loadDataGrid();
+    const rangeText = activatedBlock.voltage_range ? ` | V ${formatRange(activatedBlock.voltage_range)}` : "";
+    const pointText = activatedBlock.point_count ? ` | ${activatedBlock.point_count} pts` : "";
+    setStatus(`TXT block ready: ${block.name || block.id}${rangeText}${pointText}.`);
+    showModelPage();
+  } finally {
+    setLoading(false);
+  }
 }
 
 function renderPreview(preview) {
@@ -942,6 +2368,124 @@ function selectionFromCurrentFields() {
   return { colIndex, startRow, endRow };
 }
 
+function numericGridValue(value) {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (value === null || value === undefined) return null;
+  const normalized = String(value).trim().replace(/,/g, "");
+  if (!normalized) return null;
+  const number = Number(normalized);
+  return Number.isFinite(number) ? number : null;
+}
+
+function gridValuesForColumn(colIndex, startRow, endRow) {
+  const grid = state.dataGrid;
+  if (!grid || !Array.isArray(grid.rows)) return null;
+  const rowOffset = Number(grid.row_offset || 0);
+  const colOffset = Number(grid.col_offset || 0);
+  const localCol = colIndex - colOffset;
+  if (localCol < 0) return null;
+  const values = [];
+  for (let row = startRow; row <= endRow; row += 1) {
+    const localRow = row - rowOffset - 1;
+    const sourceRow = grid.rows[localRow];
+    if (!sourceRow || localCol >= sourceRow.length) return null;
+    const value = numericGridValue(sourceRow[localCol]);
+    if (!Number.isFinite(value)) return null;
+    values.push(value);
+  }
+  return values;
+}
+
+function isPlausibleVoltageAxis(values) {
+  if (!Array.isArray(values) || values.length < 2 || values.some((value) => !Number.isFinite(value))) return false;
+  const diffs = [];
+  for (let i = 1; i < values.length; i += 1) {
+    const diff = values[i] - values[i - 1];
+    if (Math.abs(diff) > 1e-12) diffs.push(diff);
+  }
+  if (diffs.length < Math.max(1, values.length - 2)) return false;
+  const monotonic = diffs.every((value) => value > 0) || diffs.every((value) => value < 0);
+  if (!monotonic) return false;
+
+  const minV = Math.min(...values);
+  const maxV = Math.max(...values);
+  const span = maxV - minV;
+  const maxAbs = Math.max(...values.map((value) => Math.abs(value)));
+  if (span < 0.02 || span > 40 || maxAbs > 25) return false;
+
+  const absDiffs = diffs.map((value) => Math.abs(value));
+  const mean = absDiffs.reduce((sum, value) => sum + value, 0) / absDiffs.length;
+  const variance = absDiffs.reduce((sum, value) => sum + (value - mean) ** 2, 0) / absDiffs.length;
+  if (Math.sqrt(variance) / Math.max(mean, 1e-12) > 0.08) return false;
+
+  const nearZero = Math.min(...values.map((value) => Math.abs(value))) <= Math.max(0.08, span * 0.12);
+  const bipolar = minV < 0 && maxV > 0;
+  return nearZero || bipolar;
+}
+
+function inferVoltageSelectionForCurrent(selection) {
+  const grid = state.dataGrid;
+  if (!grid || !selection || !Array.isArray(grid.rows)) return null;
+  const shape = grid.shape || [grid.rows.length, Math.max(...grid.rows.map((row) => row.length), 0)];
+  const totalCols = Number(shape[1] || 0);
+  if (!Number.isFinite(totalCols) || totalCols <= 1) return null;
+  const candidates = Array.from({ length: totalCols }, (_, index) => index)
+    .filter((index) => index !== selection.colIndex)
+    .sort((a, b) => {
+      const distance = Math.abs(a - selection.colIndex) - Math.abs(b - selection.colIndex);
+      if (distance !== 0) return distance;
+      if ((a > selection.colIndex) !== (b > selection.colIndex)) return a > selection.colIndex ? 1 : -1;
+      return a - b;
+    });
+  for (const colIndex of candidates) {
+    const values = gridValuesForColumn(colIndex, selection.startRow, selection.endRow);
+    if (values && isPlausibleVoltageAxis(values)) {
+      return { colIndex, startRow: selection.startRow, endRow: selection.endRow };
+    }
+  }
+  return null;
+}
+
+function applyInferredVoltageForCurrent(selection) {
+  if (state.userVoltageOverride) return false;
+  const inferred = inferVoltageSelectionForCurrent(selection);
+  if (!inferred) return false;
+  $("voltageMode").value = "excel_column";
+  $("voltageColumn").value = indexToExcelColumn(inferred.colIndex);
+  $("voltageStartRow").value = String(inferred.startRow);
+  $("voltageEndRow").value = String(inferred.endRow);
+  refreshVoltageModeUi();
+  return true;
+}
+
+function applySelectionPayload(selection) {
+  state.userVoltageOverride = false;
+  const current = rangeDetailsFromA1(selection?.current_range);
+  if (current) {
+    $("currentColumn").value = current.column;
+    $("currentStartRow").value = String(current.startRow);
+    $("currentEndRow").value = String(current.endRow);
+    state.gridSelection = { colIndex: current.colIndex, startRow: current.startRow, endRow: current.endRow };
+  }
+
+  const voltage = rangeDetailsFromA1(selection?.voltage_range);
+  if (voltage) {
+    $("voltageMode").value = "excel_column";
+    $("voltageColumn").value = voltage.column;
+    $("voltageStartRow").value = String(voltage.startRow);
+    $("voltageEndRow").value = String(voltage.endRow);
+  } else if (selection?.voltage_start !== null && selection?.voltage_start !== undefined) {
+    $("voltageMode").value = "generated";
+    $("voltageStart").value = String(selection.voltage_start);
+    if (selection.voltage_step !== null && selection.voltage_step !== undefined) {
+      $("voltageStep").value = String(selection.voltage_step);
+    }
+    syncGeneratedVoltageEnd();
+  }
+  refreshVoltageModeUi();
+  return current;
+}
+
 function updateDataPickerReadout() {
   const selection = state.gridSelection || selectionFromCurrentFields();
   if (!selection) {
@@ -950,16 +2494,30 @@ function updateDataPickerReadout() {
   }
   const col = indexToExcelColumn(selection.colIndex);
   const rowCount = selection.endRow - selection.startRow + 1;
-  $("dataPickerSelectionText").textContent = `${col}${selection.startRow}:${col}${selection.endRow} | ${rowCount} rows`;
+  let voltageText = "";
+  if (usesExcelVoltage()) {
+    const voltage = rangeDetailsFromA1(`${$("voltageColumn").value}${$("voltageStartRow").value}:${$("voltageColumn").value}${$("voltageEndRow").value}`);
+    if (voltage) voltageText = ` | V ${voltage.range}`;
+  }
+  $("dataPickerSelectionText").textContent = `${col}${selection.startRow}:${col}${selection.endRow} | ${rowCount} rows${voltageText}`;
 }
 
 function paintGridSelection() {
   const gridElement = $("dataGrid");
   const selection = state.gridSelection || selectionFromCurrentFields();
-  gridElement.querySelectorAll(".current-column").forEach((cell) => cell.classList.remove("current-column"));
-  gridElement.querySelectorAll(".current-selection").forEach((cell) => cell.classList.remove("current-selection"));
-  gridElement.querySelectorAll(".selected-column").forEach((cell) => cell.classList.remove("selected-column"));
-  gridElement.querySelectorAll(".selected-row").forEach((cell) => cell.classList.remove("selected-row"));
+  gridElement
+    .querySelectorAll(".current-column, .current-selection, .selected-column, .selected-row, .selection-start, .selection-end, .selection-single")
+    .forEach((cell) => {
+      cell.classList.remove(
+        "current-column",
+        "current-selection",
+        "selected-column",
+        "selected-row",
+        "selection-start",
+        "selection-end",
+        "selection-single"
+      );
+    });
   if (!selection) {
     updateDataPickerReadout();
     return;
@@ -976,7 +2534,12 @@ function paintGridSelection() {
       if (cell.matches("th")) cell.classList.add("selected-row");
     });
     const selectedCell = gridElement.querySelector(`td[data-row="${row}"][data-col="${selection.colIndex}"]`);
-    if (selectedCell) selectedCell.classList.add("current-selection");
+    if (selectedCell) {
+      selectedCell.classList.add("current-selection");
+      if (selection.startRow === selection.endRow) selectedCell.classList.add("selection-single");
+      else if (row === selection.startRow) selectedCell.classList.add("selection-start");
+      else if (row === selection.endRow) selectedCell.classList.add("selection-end");
+    }
   }
   updateDataPickerReadout();
 }
@@ -988,7 +2551,8 @@ function setCurrentSelection(colIndex, startRow, endRow) {
   $("currentColumn").value = indexToExcelColumn(colIndex);
   $("currentStartRow").value = String(low);
   $("currentEndRow").value = String(high);
-  syncGeneratedVoltageEnd();
+  const inferredVoltage = applyInferredVoltageForCurrent(state.gridSelection);
+  if (!inferredVoltage) syncGeneratedVoltageEnd();
   updateColumnSuggestions();
   paintGridSelection();
   state.fixedMeasured = null;
@@ -997,6 +2561,7 @@ function setCurrentSelection(colIndex, startRow, endRow) {
 
 function clearCurrentSelection() {
   state.gridSelection = null;
+  $("dataGrid").classList.remove("is-selecting");
   $("currentColumn").value = "";
   $("currentStartRow").value = "";
   $("currentEndRow").value = "";
@@ -1025,6 +2590,9 @@ function gridCellClass(rowNumber, colIndex, selection) {
     rowNumber <= selection.endRow
   ) {
     classes.push("current-selection");
+    if (selection.startRow === selection.endRow) classes.push("selection-single");
+    else if (rowNumber === selection.startRow) classes.push("selection-start");
+    else if (rowNumber === selection.endRow) classes.push("selection-end");
   }
   return classes.length ? ` class="${classes.join(" ")}"` : "";
 }
@@ -1149,6 +2717,7 @@ function startGridSelection(event) {
   event.preventDefault();
   state.gridDragging = true;
   state.gridDragAnchor = cell;
+  $("dataGrid").classList.add("is-selecting");
   setCurrentSelection(cell.col, cell.row, cell.row);
 }
 
@@ -1162,6 +2731,7 @@ function extendGridSelection(event) {
 function finishGridSelection() {
   state.gridDragging = false;
   state.gridDragAnchor = null;
+  $("dataGrid").classList.remove("is-selecting");
 }
 
 function clickGridSelection(event) {
@@ -1218,14 +2788,17 @@ async function inspectSelectedFile() {
 }
 
 function setRunBusy(disabled) {
+  const manualDisabled = disabled || !currentFitSupportsBaseManualEvaluation();
   setDisabledIfPresent("runBtn", disabled);
-  setDisabledIfPresent("optimizeFromParamsBtn", disabled);
+  setDisabledIfPresent("optimizeFromParamsBtn", manualDisabled);
   setDisabledIfPresent("saveRecordBtn", disabled);
   setDisabledIfPresent("openRecordFormBtn", disabled);
-  setDisabledIfPresent("useFitParamsBtn", disabled);
+  setDisabledIfPresent("useFitParamsBtn", manualDisabled);
   setDisabledIfPresent("exportPackageBtn", disabled);
   setDisabledIfPresent("modelRunFitBtn", disabled);
   setDisabledIfPresent("saveAcceptedRecordBtn", disabled);
+  setDisabledIfPresent("reviewManualFitBtn", manualDisabled);
+  setDisabledIfPresent("manualFitBtn", manualDisabled);
 }
 
 function cancelPendingLiveEvaluation() {
@@ -1236,11 +2809,23 @@ function cancelPendingLiveEvaluation() {
   state.evaluateSeq += 1;
 }
 
+function cancelPendingManualEvaluation() {
+  if (state.manualHistoryTimer) {
+    clearTimeout(state.manualHistoryTimer);
+    state.manualHistoryTimer = null;
+  }
+  state.evaluateSeq += 1;
+}
+
 async function runAnalysis(options = {}) {
+  if (options.useInitialParams && !currentFitSupportsBaseManualEvaluation()) {
+    throw new Error(currentManualCapabilityMessage());
+  }
   if (!state.uploadId) {
     await inspectSelectedFile();
   }
   cancelPendingLiveEvaluation();
+  cancelPendingManualEvaluation();
   setStatus(options.useInitialParams ? "Optimizing from manual parameters..." : "Running analysis...");
   setRunBusy(true);
   setLoading(
@@ -1250,7 +2835,9 @@ async function runAnalysis(options = {}) {
   );
   try {
     const payload = await postForm("/api/analyze", buildForm(options));
-    state.result = payload.result;
+    const shouldSetAuto = !options.useInitialParams || !state.autoFitResult;
+    setDisplayResult(payload.result, { auto: shouldSetAuto });
+    state.manualDraftResult = null;
     renderResult(payload.result);
     showResultPage();
     setStatus(options.useInitialParams ? "Optimization from manual parameters complete." : "Analysis complete.");
@@ -1261,7 +2848,8 @@ async function runAnalysis(options = {}) {
 }
 
 function scheduleLiveEvaluation() {
-  if (!$("liveAdjustToggle").checked || !state.uploadId || !state.result) return;
+  if (!$("liveAdjustToggle").checked || !state.uploadId || !currentDisplayResult()) return;
+  if (!currentFitSupportsBaseManualEvaluation()) return;
   if (state.liveTimer) clearTimeout(state.liveTimer);
   state.liveTimer = setTimeout(() => {
     state.liveTimer = null;
@@ -1272,6 +2860,10 @@ function scheduleLiveEvaluation() {
 }
 
 async function evaluateManualParams(options = {}) {
+  const manualTarget = options.target === "manual";
+  if (!currentFitSupportsBaseManualEvaluation()) {
+    throw new Error(currentManualCapabilityMessage());
+  }
   if (!state.uploadId) {
     await inspectSelectedFile();
   }
@@ -1282,37 +2874,61 @@ async function evaluateManualParams(options = {}) {
   }
   try {
     const fd = buildForm();
-    appendManualParams(fd);
+    appendManualParams(fd, manualTarget ? "manual" : "edit");
+    if (manualTarget) {
+      const params = manualParamValues("manual");
+      fd.set("param_m", String(params.m));
+      const n = currentManualNValue();
+      if (n !== null) fd.set("param_n", String(n));
+    } else {
+      const n = currentManualNValue();
+      if (n !== null) fd.set("param_n", String(n));
+    }
     const payload = await postForm("/api/evaluate", fd);
-    if (options.live && seq !== state.evaluateSeq) return;
-    state.result = payload.result;
-    renderResult(payload.result, { syncEditor: false });
+    if (options.live && seq !== state.evaluateSeq) return false;
+    normalizeResultSeries(payload.result);
+    if (options.target === "manual") {
+      state.manualDraftResult = payload.result;
+      renderManualDraftResult(payload.result);
+    } else {
+      setDisplayResult(payload.result);
+      renderResult(payload.result, { syncEditor: false });
+    }
     setStatus(options.live ? "Live parameter adjustment updated." : "Manual parameter evaluation complete.");
+    return true;
   } finally {
     if (!options.live) setRunBusy(false);
   }
 }
 
 function renderResult(result, options = {}) {
+  normalizeResultSeries(result);
   lockMeasuredSeries(result);
   const fit = result.fit;
   const scan = result.m_scan || [];
   $("meanError").textContent = formatPct(fit.stats.mean);
   $("maxError").textContent = formatPct(fit.stats.max);
   $("pointsCount").textContent = String(Math.trunc(fit.stats.included_points || 0));
-  $("bestM").textContent = scan.length ? String(scan[0].m) : String(fit.m);
+  $("bestM").textContent = scan.length ? formatExponentPair(scan[0]) : formatExponentPair(fit);
 
   const params = fit.params;
   if (options.syncEditor !== false) {
-    syncParamInputs(params, fit.m);
+    syncParamInputs(params, fit.m, fit.diagnostics || {});
   }
+  renderFitLegends(fit.series || {});
 
   renderAssistant(result.notes, result.advice);
   renderRegionStats(fit.diagnostics?.region_stats);
   renderCoreDiagnostics(fit.diagnostics);
+  renderDeepStrategySummary(result);
   renderStrategyTable(result.strategy_sweep || []);
   renderScanTable(scan);
-  renderModelTable(result.model_comparison || []);
+  renderModelTable(
+    result.model_comparison || [],
+    result.post_fit_models || [],
+    result.recommended_baseline_model || null,
+    result.diagnostic_ablation_models || [],
+  );
   updateDiagnosticVisibility(result);
   if (options.markUnsaved !== false) {
     $("recordStatus").textContent = "Current result not saved.";
@@ -1321,6 +2937,7 @@ function renderResult(result, options = {}) {
 }
 
 function renderReviewResult(result) {
+  normalizeResultSeries(result);
   if (!result || !result.fit) return;
   const fit = result.fit;
   const scan = result.m_scan || [];
@@ -1328,22 +2945,36 @@ function renderReviewResult(result) {
   $("reviewMeanError").textContent = formatPct(fit.stats.mean);
   $("reviewMaxError").textContent = formatPct(fit.stats.max);
   $("reviewPointsCount").textContent = String(Math.trunc(fit.stats.included_points || 0));
-  $("reviewBestM").textContent = scan.length ? String(scan[0].m) : String(fit.m);
-  const notes = (result.notes || []).slice(0, 4);
+  $("reviewBestM").textContent = scan.length ? formatExponentPair(scan[0]) : formatExponentPair(fit);
+  const notes = (result.notes || []).slice(0, 8);
   $("reviewNotes").innerHTML = notes.length
     ? notes.map((note) => `<div>${escapeHtml(note)}</div>`).join("")
     : "No diagnostics yet.";
+  renderFitLegend(fit.series || {}, "reviewFitLegend");
   drawFitChart(fit.series, "reviewFitCanvas");
 }
 
-function syncManualInputsFromResult() {
-  const fit = state.result?.fit;
+function syncManualInputsFromResult(result = currentDisplayResult()) {
+  normalizeResultSeries(result);
+  const fit = result?.fit;
   if (!fit) return;
+  const diagnostics = fit.diagnostics || {};
+  syncParamLabels(paramNamesFromDiagnostics(diagnostics));
   $("manualJ0").value = Number(fit.params[0]).toExponential(6);
   $("manualRs").value = Number(fit.params[1]).toExponential(6);
   $("manualRsh").value = Number(fit.params[2]).toExponential(6);
   $("manualK").value = Number(fit.params[3]).toExponential(6);
   $("manualM").value = Number(fit.m).toFixed(6).replace(/\.?0+$/, "");
+  updateManualParamAvailability(diagnostics);
+}
+
+function renderManualDraftResult(result) {
+  normalizeResultSeries(result);
+  if (!result?.fit) return;
+  lockMeasuredSeries(result);
+  drawFitChart(result.fit.series, "manualFitCanvas");
+  $("manualSummary").textContent = `Current mean ${formatPct(result.fit.stats.mean)}, max ${formatPct(result.fit.stats.max)}.`;
+  $("manualLiveStatus").textContent = summarizeManualFit(result);
 }
 
 function manualParamsSnapshot() {
@@ -1376,14 +3007,14 @@ function summarizeManualFit(result) {
   return `${quality.value} | mean ${formatPct(fit.stats.mean)} | max ${formatPct(fit.stats.max)} | worst ${worst}`;
 }
 
-function addManualHistory(trigger) {
-  if (!state.result?.fit) return;
+function addManualHistory(trigger, result = state.manualDraftResult || currentDisplayResult()) {
+  if (!result?.fit) return;
   const item = {
     id: `manual_${Date.now()}_${Math.random().toString(16).slice(2)}`,
     trigger,
     params: manualParamsSnapshot(),
-    result: clonePlain(state.result),
-    summary: summarizeManualFit(state.result),
+    result: clonePlain(result),
+    summary: summarizeManualFit(result),
     created_at: new Date().toLocaleTimeString(),
   };
   state.manualHistory.unshift(item);
@@ -1402,7 +3033,13 @@ function renderManualHistory() {
     <button class="manual-history-item ${item.id === state.manualHistoryActiveId ? "active" : ""}" type="button" data-history-id="${item.id}">
       <strong>${index + 1}. ${escapeHtml(item.trigger)} <small>${escapeHtml(item.created_at)}</small></strong>
       <span>${escapeHtml(item.summary)}</span>
-      <span>J0 ${formatSci(item.params.j0)} | Rs ${formatSci(item.params.rs)} | Rsh ${formatSci(item.params.rsh)} | k ${formatSci(item.params.k)} | m ${Number(item.params.m).toFixed(3)}</span>
+      <span class="manual-history-param-row">
+        <em>J0 ${formatSci(item.params.j0)}</em>
+        <em>Rs ${formatSci(item.params.rs)}</em>
+        <em>Rsh ${formatSci(item.params.rsh)}</em>
+        <em>k ${formatSci(item.params.k)}</em>
+        <em>m ${Number(item.params.m).toFixed(3)}</em>
+      </span>
     </button>
   `).join("");
 }
@@ -1410,10 +3047,14 @@ function renderManualHistory() {
 function restoreManualHistory(id) {
   const item = state.manualHistory.find((entry) => entry.id === id);
   if (!item) return;
-  state.result = clonePlain(item.result);
+  if (!item.result?.fit) {
+    $("manualSummary").textContent = `Imported checkpoint metadata only: ${item.summary || "no saved curve state"}`;
+    return;
+  }
+  state.manualDraftResult = clonePlain(item.result);
   state.manualHistoryActiveId = item.id;
-  renderResult(state.result, { syncEditor: false, markUnsaved: false });
-  syncManualInputsFromResult();
+  renderManualDraftResult(state.manualDraftResult);
+  syncManualInputsFromResult(state.manualDraftResult);
   renderManualHistory();
   $("manualSummary").textContent = `Restored checkpoint: ${item.summary}`;
 }
@@ -1425,16 +3066,22 @@ function clearManualHistory() {
 }
 
 function scheduleManualLiveEvaluation(trigger = "Manual edit") {
+  if (!currentFitSupportsBaseManualEvaluation()) {
+    $("manualLiveStatus").textContent = currentManualCapabilityMessage();
+    return;
+  }
   syncHiddenManualInputs();
   $("manualLiveStatus").textContent = "Updating fit...";
   if (state.manualHistoryTimer) clearTimeout(state.manualHistoryTimer);
   state.manualHistoryTimer = setTimeout(async () => {
     state.manualHistoryTimer = null;
     try {
-      await evaluateManualParams({ live: true });
-      $("manualLiveStatus").textContent = summarizeManualFit(state.result);
+      if ($("manualPage").classList.contains("hidden")) return;
+      const applied = await evaluateManualParams({ live: true, target: "manual" });
+      if (!applied || $("manualPage").classList.contains("hidden")) return;
+      $("manualLiveStatus").textContent = summarizeManualFit(state.manualDraftResult);
       $("manualSummary").textContent = "Manual fit updated automatically.";
-      addManualHistory(trigger);
+      addManualHistory(trigger, state.manualDraftResult);
     } catch (error) {
       $("manualLiveStatus").textContent = error.message || String(error);
     }
@@ -1448,8 +3095,96 @@ function syncSaveFieldsToRecordForm() {
   $("labelQuality").value = $("saveQuality").value;
   $("labelHypothesis").value = $("saveHypothesis").value;
   $("labelAccepted").checked = true;
+  $("labelManualAdjusted").checked = state.manualHistory.length > 0;
   const reason = document.querySelector('[data-accept-reason="visual_fit_ok"]');
   if (reason) reason.checked = true;
+}
+
+function renderDeviceStack() {
+  const stack = $("deviceStack");
+  if (!stack) return;
+  stack.innerHTML = state.deviceLayers.map((layer, index) => `
+    <div class="device-layer-row">
+      <button class="device-layer ${escapeHtml(layer.role || "modifier")} ${layer.id === state.selectedDeviceLayerId ? "active" : ""}" type="button" data-device-layer="${escapeHtml(layer.id)}">
+        <span>${escapeHtml(layer.name || "Layer")}</span>
+      </button>
+      ${index < state.deviceLayers.length - 1 ? `<button class="add-modifier-btn" type="button" data-insert-after="${index}">+ modifier</button>` : ""}
+    </div>
+  `).join("");
+}
+
+function syncDeviceStackLabels() {
+  renderDeviceStack();
+}
+
+function selectedDeviceLayer() {
+  return state.deviceLayers.find((layer) => layer.id === state.selectedDeviceLayerId) || state.deviceLayers[0];
+}
+
+function renderDeviceLayerEditor() {
+  const editor = $("deviceLayerEditor");
+  const layer = selectedDeviceLayer();
+  if (!editor) return;
+  if (!state.selectedDeviceLayerId || !layer) {
+    editor.classList.add("hidden");
+    return;
+  }
+  editor.classList.remove("hidden");
+  setTextIfPresent("deviceEditorTitle", layer.name || "Layer");
+  setTextIfPresent("deviceEditorRole", layer.role || "modifier");
+  $("deviceEditName").value = layer.name || "";
+  $("deviceEditThickness").value = layer.thickness_nm || "";
+  $("deviceEditAbsorption").value = layer.absorption_peak_nm || "";
+}
+
+function selectDeviceLayer(id) {
+  if (!state.deviceLayers.some((layer) => layer.id === id)) return;
+  state.selectedDeviceLayerId = id;
+  renderDeviceStack();
+  renderDeviceLayerEditor();
+}
+
+function closeDeviceLayerEditor() {
+  state.selectedDeviceLayerId = null;
+  renderDeviceStack();
+  renderDeviceLayerEditor();
+}
+
+function updateSelectedDeviceLayer(field, value) {
+  const layer = selectedDeviceLayer();
+  if (!layer) return;
+  layer[field] = value;
+  if (field === "name") {
+    setTextIfPresent("deviceEditorTitle", value || "Layer");
+    const button = Array.from(document.querySelectorAll("[data-device-layer]"))
+      .find((item) => item.dataset.deviceLayer === layer.id)
+      ?.querySelector("span");
+    if (button) button.textContent = value || "Layer";
+  }
+}
+
+function addModifierLayer(afterIndex) {
+  const index = Number(afterIndex);
+  if (!Number.isInteger(index)) return;
+  state.deviceLayers.splice(index + 1, 0, {
+    id: `modifier_${Date.now()}_${Math.random().toString(16).slice(2)}`,
+    role: "modifier",
+    name: "Modifier",
+    thickness_nm: "",
+    absorption_peak_nm: "",
+  });
+  state.selectedDeviceLayerId = state.deviceLayers[index + 1].id;
+  renderDeviceStack();
+  renderDeviceLayerEditor();
+}
+
+function adjustAgingDaysByWheel(event) {
+  event.preventDefault();
+  const input = $("saveAgingDays");
+  const current = agingDaysValue();
+  const step = event.shiftKey ? 7 : 1;
+  const next = event.deltaY < 0 ? current + step : Math.max(0, current - step);
+  input.value = String(next);
 }
 
 function suggestedQualityFromFit(fit) {
@@ -1470,7 +3205,7 @@ function suggestedQualityFromFit(fit) {
 }
 
 function updateSaveSystemQuality() {
-  const suggestion = suggestedQualityFromFit(state.result?.fit);
+  const suggestion = suggestedQualityFromFit(currentAcceptedResult()?.fit);
   $("saveSystemQuality").textContent = suggestion.value;
   $("saveSystemQualityDetail").textContent = suggestion.detail;
   $("saveQuality").value = suggestion.value;
@@ -1478,12 +3213,9 @@ function updateSaveSystemQuality() {
 
 async function evaluateManualPage() {
   syncHiddenManualInputs();
-  await evaluateManualParams();
-  if (state.result?.fit?.series) {
-    drawFitChart(state.result.fit.series, "manualFitCanvas");
-    $("manualSummary").textContent = `Current mean ${formatPct(state.result.fit.stats.mean)}, max ${formatPct(state.result.fit.stats.max)}.`;
-    $("manualLiveStatus").textContent = summarizeManualFit(state.result);
-    addManualHistory("Manual evaluate");
+  await evaluateManualParams({ target: "manual" });
+  if (state.manualDraftResult?.fit?.series) {
+    addManualHistory("Manual evaluate", state.manualDraftResult);
   }
 }
 
@@ -1497,6 +3229,21 @@ async function saveAcceptedFromPage() {
   $("savePageStatus").textContent = "Saving accepted record...";
   await saveCurrentRecord();
   $("savePageStatus").textContent = `Saved: ${$("recordStatus").textContent}`;
+  if ($("saveExportFitpackToggle")?.checked) {
+    exportFitpack();
+    $("savePageStatus").textContent += " Fitpack export started.";
+  }
+  showSaveSuccessAndReturnHome();
+}
+
+function showSaveSuccessAndReturnHome() {
+  setHidden("saveSuccessOverlay", false);
+  window.setTimeout(() => {
+    setHidden("saveSuccessOverlay", true);
+    closeSavePage();
+    showHomePage();
+    setStatus("Training record saved.");
+  }, 1100);
 }
 
 function formatRegionStat(row) {
@@ -1562,12 +3309,58 @@ function renderCoreDiagnostics(diagnostics = {}) {
     : "<li>No warnings.</li>";
 }
 
+function strategyName(row) {
+  return row?.preset || row?.strategy || "--";
+}
+
+function renderDeepStrategySummary(result) {
+  const rows = result?.strategy_sweep || [];
+  const fit = result?.fit || {};
+  const mProfile = fit.diagnostics?.m_profile || {};
+  setHidden("deepStrategySummary", rows.length === 0);
+  if (!rows.length) return;
+
+  const selected = rows[0];
+  const quick = rows.find((row) => strategyName(row) === "quick_global") || rows.find((row) => row.strategy === "quick_global");
+  const selectedName = strategyName(selected);
+  const quickMean = quick?.stats?.mean;
+  const selectedMean = selected?.stats?.mean;
+  const improvement = Number.isFinite(Number(quickMean)) && Number.isFinite(Number(selectedMean))
+    ? Number(quickMean) - Number(selectedMean)
+    : null;
+  const changedStrategy = quick && selected !== quick;
+
+  $("deepSummaryTitle").textContent = changedStrategy
+    ? `Improved by ${formatPct(improvement)}`
+    : "No strategy gain";
+  $("deepSummaryDetail").textContent = changedStrategy
+    ? `Compared ${rows.length} strategies against Fast Baseline.`
+    : `Compared ${rows.length} strategies; Fast Baseline remained competitive.`;
+  $("deepSummarySelected").textContent = selectedName;
+  $("deepSummaryImprovement").textContent = `mean ${formatPct(selected?.stats?.mean)}, max ${formatPct(selected?.stats?.max)}, score ${selected?.score == null ? "--" : Number(selected.score).toFixed(2)}`;
+
+  const scanRows = result?.m_scan || [];
+  const bestM = scanRows[0];
+  if (!bestM) {
+    $("deepSummaryM").textContent = "Not run";
+    $("deepSummaryMDetail").textContent = "n/m were kept fixed.";
+    return;
+  }
+  const status = mProfile.status === "used_for_display" ? "used" : "diagnostic";
+  const meanGain = mProfile.mean_improvement;
+  $("deepSummaryM").textContent = `${formatExponentPair(bestM)} ${status}`;
+  $("deepSummaryMDetail").textContent = Number.isFinite(Number(meanGain))
+    ? `best n/m mean ${formatPct(bestM.stats?.mean)} (${Number(meanGain) >= 0 ? "+" : ""}${Number(meanGain).toFixed(2)}% vs selected strategy)`
+    : `best n/m mean ${formatPct(bestM.stats?.mean)}, max ${formatPct(bestM.stats?.max)}`;
+}
+
 function updateDiagnosticVisibility(result) {
   const scanRows = result.m_scan || [];
   const strategyRows = result.strategy_sweep || [];
-  const modelRows = result.model_comparison || [];
+  const modelRows = [...(result.model_comparison || []), ...(result.post_fit_models || [])];
 
   setHidden("scanTab", scanRows.length === 0);
+  setHidden("deepStrategySummary", strategyRows.length === 0);
   setHidden("strategySection", strategyRows.length === 0);
   setHidden("modelSection", modelRows.length === 0);
 
@@ -1590,6 +3383,7 @@ function renderAssistant(notes, advice) {
         <span>Run a fit to generate structured interpretation and next-step suggestions.</span>
       </div>
     `;
+    setHtmlIfPresent("reviewAssistantList", list.innerHTML);
     return;
   }
 
@@ -1610,18 +3404,20 @@ function renderAssistant(notes, advice) {
       </div>
     `);
   }
-  list.innerHTML = cards.join("");
+  list.innerHTML = cards.join("").replaceAll(String.fromCharCode(37413, 63), "- ");
+  setHtmlIfPresent("reviewAssistantList", list.innerHTML);
 }
 
 function renderScanTable(rows) {
   const body = $("scanRows");
   if (!rows || rows.length === 0) {
-    body.innerHTML = '<tr><td colspan="8">No m scan was run.</td></tr>';
+    body.innerHTML = '<tr><td colspan="9">No exponent diagnostic was run.</td></tr>';
     return;
   }
   body.innerHTML = rows.map((row, idx) => `
     <tr>
       <td>${idx + 1}</td>
+      <td>${Number(row.n ?? 1.4).toFixed(3)}</td>
       <td>${Number(row.m).toFixed(3)}</td>
       <td>${formatPct(row.stats.mean)}</td>
       <td>${formatPct(row.stats.max)}</td>
@@ -1656,23 +3452,65 @@ function renderStrategyTable(rows) {
   }).join("");
 }
 
-function renderModelTable(rows) {
+function renderModelTable(rows, postRows = [], recommendedBaseline = null, diagnosticAblations = []) {
   const body = $("modelRows");
-  if (!rows || rows.length === 0) {
-    body.innerHTML = '<tr><td colspan="7">No model comparison was run.</td></tr>';
+  const baselineRows = (rows || [])
+    .filter((row) => row.category !== "diagnostic_ablation")
+    .map((row) => ({ ...row, display_name: `${row.stage || "M?"}: ${row.name}`, source: "baseline" }));
+  const ablationRows = (diagnosticAblations.length ? diagnosticAblations : (rows || []).filter((row) => row.category === "diagnostic_ablation"))
+    .map((row) => ({ ...row, display_name: row.name, source: "ablation" }));
+  const postFitRows = (postRows || []).map((row) => ({
+    ...row,
+    stage: row.diagnostics?.model_stage || row.name,
+    display_name: row.status && row.status !== "ok" ? `${row.name} (${row.status})` : row.name,
+    source: "post-fit",
+  }));
+  const normalizedRows = [...baselineRows, ...ablationRows, ...postFitRows];
+  if (normalizedRows.length === 0) {
+    body.innerHTML = '<tr><td colspan="8">No model comparison was run.</td></tr>';
     return;
   }
-  body.innerHTML = rows.map((row, idx) => `
+  const baselineLabel = recommendedBaseline
+    ? `${recommendedBaseline.recommended_baseline_stage || recommendedBaseline.stage || "--"} (${recommendedBaseline.name || "--"})`
+    : "not selected";
+  const renderRow = (row, idx) => {
+    let decision = "Diagnostic";
+    if (row.diagnostics?.selected_for_replacement) {
+      decision = "Selected";
+    } else if (row.is_recommended_baseline || row.diagnostics?.selected_for_baseline) {
+      decision = `Baseline ${row.recommended_baseline_stage || row.diagnostics?.recommended_baseline_stage || row.stage || ""}`.trim();
+    } else if (row.diagnostics?.selected_for_nested_model) {
+      decision = "No-k option";
+    } else if (row.category === "diagnostic_ablation" || row.source === "ablation") {
+      decision = "Ablation";
+    }
+    return `
     <tr>
       <td>${idx + 1}</td>
-      <td>${escapeHtml(row.name)}</td>
-      <td>${Number(row.bic).toFixed(2)}</td>
-      <td>${Number(row.aic).toFixed(2)}</td>
-      <td>${formatPct(row.stats.mean)}</td>
-      <td>${formatPct(row.stats.max)}</td>
-      <td>${row.free_parameter_count}</td>
+      <td>${escapeHtml(row.display_name || row.name || "--")}</td>
+      <td>${formatFixed(row.bic)}</td>
+      <td>${formatPct(row.stats?.mean)}</td>
+      <td>${formatPct(row.stats?.max)}</td>
+      <td>${row.free_parameter_count ?? "--"}</td>
+      <td>${escapeHtml(row.diagnostics?.physical_confidence || row.diagnostics?.publication_confidence || "--")}</td>
+      <td>${escapeHtml(decision)}</td>
     </tr>
-  `).join("");
+  `;
+  };
+  const sections = [];
+  if (baselineRows.length) {
+    sections.push(`<tr><td colspan="8"><strong>Recommended baseline:</strong> ${escapeHtml(baselineLabel)}</td></tr>`);
+    sections.push(...baselineRows.map(renderRow));
+  }
+  if (ablationRows.length) {
+    sections.push('<tr><td colspan="8"><strong>Diagnostic ablation models</strong></td></tr>');
+    sections.push(...ablationRows.map((row, idx) => renderRow(row, baselineRows.length + idx)));
+  }
+  if (postFitRows.length) {
+    sections.push('<tr><td colspan="8"><strong>Post-fit physical and diagnostic candidates</strong></td></tr>');
+    sections.push(...postFitRows.map((row, idx) => renderRow(row, baselineRows.length + ablationRows.length + idx)));
+  }
+  body.innerHTML = sections.join("");
 }
 
 function escapeHtml(text) {
@@ -1837,6 +3675,50 @@ function drawLogLine(ctx, xs, ys, scale, color, options = {}) {
   }
 }
 
+function hideChartTooltip() {
+  const tooltip = $("chartTooltip");
+  if (tooltip) tooltip.classList.add("hidden");
+}
+
+function showChartTooltip(canvas, event) {
+  const tooltip = $("chartTooltip");
+  const meta = state.chartMeta[canvas.id];
+  if (!tooltip || !meta) return;
+  const rect = canvas.getBoundingClientRect();
+  const x = event.clientX - rect.left;
+  const y = event.clientY - rect.top;
+  const { box, series, scale } = meta;
+  if (x < box.left || x > box.left + box.width || y < box.top || y > box.top + box.height) {
+    hideChartTooltip();
+    return;
+  }
+  const voltage = series.voltage || [];
+  if (!voltage.length) return;
+  let bestIndex = 0;
+  let bestDistance = Infinity;
+  for (let i = 0; i < voltage.length; i += 1) {
+    const vx = Number(voltage[i]);
+    if (!Number.isFinite(vx)) continue;
+    const distance = Math.abs(scale.x(vx) - x);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      bestIndex = i;
+    }
+  }
+  const measured = series.measured?.[bestIndex];
+  const fitted = series.fitted?.[bestIndex];
+  const error = series.relative_error?.[bestIndex];
+  tooltip.innerHTML = `
+    <strong>${Number(voltage[bestIndex]).toFixed(4)} V</strong>
+    <span>Measured ${formatSci(measured)}</span>
+    <span>Fitted ${formatSci(fitted)}</span>
+    <span>Error ${formatPct(error)}</span>
+  `;
+  tooltip.style.left = `${event.clientX + 14}px`;
+  tooltip.style.top = `${event.clientY + 14}px`;
+  tooltip.classList.remove("hidden");
+}
+
 function drawLinearLine(ctx, xs, ys, scale, color, options = {}) {
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
@@ -1869,7 +3751,13 @@ function drawFitChart(series, canvasId = "fitCanvas") {
   const diode = series.diode || [];
   const ohmic = series.ohmic || [];
   const nonohmic = series.nonohmic || [];
-  const allY = [measured, fitted, diode, ohmic, nonohmic]
+  const recombination = series.recombination || [];
+  const diffusion = series.diffusion || [];
+  const hasM4Components = hasCompleteSeries(series, "recombination") && hasCompleteSeries(series, "diffusion");
+  const componentSeries = hasM4Components
+    ? [recombination, diffusion, ohmic]
+    : [diode, ohmic, nonohmic];
+  const allY = [measured, fitted, ...componentSeries]
     .flat()
     .map((y) => Math.abs(y))
     .filter((y) => Number.isFinite(y) && y > 0);
@@ -1894,20 +3782,27 @@ function drawFitChart(series, canvasId = "fitCanvas") {
     x: (x) => box.left + ((x - bounds.minX) / (bounds.maxX - bounds.minX)) * box.width,
     y: (y) => box.top + (1 - ((Math.log10(y) - minLog) / (maxLog - minLog))) * box.height,
   };
+  state.chartMeta[canvasId] = { box, bounds, minLog, maxLog, scale, series };
 
   drawAxes(ctx, box, {
     x: "Voltage (V)",
     y: "Current density (A)",
-    title: "Diode I-V fit and current components",
+    title: hasM4Components ? "M4 recombination/diffusion fit and components" : "Diode I-V fit and current components",
   });
   drawLogTicks(ctx, box, minLog, maxLog);
   drawXTicks(ctx, box, bounds.minX, bounds.maxX);
   withClip(ctx, box, () => {
     drawLogLine(ctx, v, measured, scale, colors.measured, { lineWidth: 0, points: true, pointRadius: 2.7 });
     drawLogLine(ctx, v, fitted, scale, colors.fitted, { lineWidth: 0, points: true, pointRadius: 2.7 });
-    drawLogLine(ctx, v, diode, scale, colors.diode, { lineWidth: 1.5, dash: [6, 4] });
-    drawLogLine(ctx, v, ohmic, scale, colors.ohmic, { lineWidth: 1.5, dash: [6, 4] });
-    drawLogLine(ctx, v, nonohmic, scale, colors.nonohmic, { lineWidth: 1.5, dash: [6, 4] });
+    if (hasM4Components) {
+      drawLogLine(ctx, v, recombination, scale, colors.recombination, { lineWidth: 1.5, dash: [6, 4] });
+      drawLogLine(ctx, v, diffusion, scale, colors.diffusion, { lineWidth: 1.5, dash: [6, 4] });
+      drawLogLine(ctx, v, ohmic, scale, colors.ohmic, { lineWidth: 1.5, dash: [6, 4] });
+    } else {
+      drawLogLine(ctx, v, diode, scale, colors.diode, { lineWidth: 1.5, dash: [6, 4] });
+      drawLogLine(ctx, v, ohmic, scale, colors.ohmic, { lineWidth: 1.5, dash: [6, 4] });
+      drawLogLine(ctx, v, nonohmic, scale, colors.nonohmic, { lineWidth: 1.5, dash: [6, 4] });
+    }
   });
 }
 
@@ -1998,18 +3893,24 @@ function activeView() {
 }
 
 function redrawActiveView() {
-  if (!state.result || !state.result.fit) return;
+  if (!$("txtImportPage").classList.contains("hidden")) {
+    drawTxtPreview();
+    return;
+  }
+  const result = currentDisplayResult();
+  if (!result || !result.fit) return;
   if (!$("resultPage").classList.contains("hidden")) {
-    drawFitChart(state.result.fit.series, "reviewFitCanvas");
+    drawFitChart(result.fit.series, "reviewFitCanvas");
     return;
   }
   if (!$("manualPage").classList.contains("hidden")) {
-    drawFitChart(state.result.fit.series, "manualFitCanvas");
+    const manualResult = state.manualDraftResult || result;
+    if (manualResult?.fit?.series) drawFitChart(manualResult.fit.series, "manualFitCanvas");
     return;
   }
   const view = activeView();
-  if (view === "fit") drawFitChart(state.result.fit.series);
-  if (view === "error") drawErrorChart(state.result.fit.series);
+  if (view === "fit") drawFitChart(result.fit.series);
+  if (view === "error") drawErrorChart(result.fit.series);
 }
 
 function setView(view) {
@@ -2023,9 +3924,47 @@ function setView(view) {
 }
 
 function bindEvents() {
-  $("homeChooseFileBtn").addEventListener("click", () => $("fileInput").click());
-  $("homeImportFitpackBtn").addEventListener("click", () => $("fitpackInput").click());
-  $("sidebarChooseFileBtn").addEventListener("click", () => $("fileInput").click());
+  $("homeChooseFileBtn").addEventListener("click", () => triggerFilePicker("fileInput"));
+  $("homeTxtImportBtn").addEventListener("click", () => triggerFilePicker("txtInput"));
+  $("homeImportFitpackBtn").addEventListener("click", () => triggerFilePicker("fitpackInput"));
+  $("sidebarChooseFileBtn").addEventListener("click", () => triggerFilePicker("fileInput"));
+  $("txtBackHomeBtn").addEventListener("click", showHomePage);
+  $("txtChooseAnotherBtn").addEventListener("click", () => triggerFilePicker("txtInput"));
+  $("txtUseSelectedBtn").addEventListener("click", () => activateSelectedTxtBlock().catch(showError));
+  $("txtClearSelectionBtn").addEventListener("click", () => {
+    state.txtSelectedBlockIds = new Set();
+    syncTxtFitRangeToSelection({ force: true });
+    renderTxtBlockList();
+    renderTxtDiagnostics();
+    drawTxtPreview();
+  });
+  $("txtBlockList").addEventListener("change", (event) => {
+    if (event.target.matches("[data-txt-block]")) updateTxtSelectionFromInputs();
+  });
+  document.querySelectorAll("[data-txt-scale]").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.txtScale = button.dataset.txtScale || "linear";
+      document.querySelectorAll("[data-txt-scale]").forEach((item) => {
+        item.classList.toggle("active", item === button);
+      });
+      drawTxtPreview();
+    });
+  });
+  ["txtFitVoltageMin", "txtFitVoltageMax"].forEach((id) => {
+    onIfPresent(id, "input", () => {
+      state.txtFitRangeTouched = true;
+      drawTxtPreview();
+    });
+  });
+  onIfPresent("txtFitFullRangeBtn", "click", () => {
+    const blocks = selectedTxtBlocks();
+    if (blocks.length === 1) {
+      setTxtFitRangeInputs(blocks[0]);
+      state.txtFitRangeBlockId = blocks[0].id;
+      state.txtFitRangeTouched = false;
+      drawTxtPreview();
+    }
+  });
   $("fitpackInput").addEventListener("change", async () => {
     try {
       await importFitpackFile($("fitpackInput").files[0]);
@@ -2035,8 +3974,18 @@ function bindEvents() {
       $("fitpackInput").value = "";
     }
   });
+  $("txtInput").addEventListener("change", async () => {
+    const file = $("txtInput").files[0];
+    try {
+      await importTxtFile(file);
+    } catch (error) {
+      showError(error);
+    } finally {
+      $("txtInput").value = "";
+    }
+  });
   $("runBtn").addEventListener("click", () => runAnalysis().catch(showError));
-  $("changeFileBtn").addEventListener("click", () => $("fileInput").click());
+  $("changeFileBtn").addEventListener("click", () => triggerFilePicker("fileInput"));
   $("openDataPickerBtn").addEventListener("click", async () => {
     try {
       if (!state.uploadId) await inspectSelectedFile();
@@ -2061,16 +4010,17 @@ function bindEvents() {
   $("dataGrid").addEventListener("click", clickGridSelection);
   window.addEventListener("pointerup", finishGridSelection);
   $("useFitParamsBtn").addEventListener("click", () => {
-    if (!state.result || !state.result.fit) {
+    const result = currentDisplayResult();
+    if (!result || !result.fit) {
       showError(new Error("Run or evaluate a fit before using fitted parameters."));
       return;
     }
-    syncParamInputs(state.result.fit.params, state.result.fit.m);
+    syncParamInputs(result.fit.params, result.fit.m, result.fit.diagnostics || {});
     setStatus("Manual inputs reset to the latest auto-fit result.");
   });
   $("optimizeFromParamsBtn").addEventListener("click", () => runAnalysis({ useInitialParams: true }).catch(showError));
   $("openRecordFormBtn").addEventListener("click", () => {
-    if (!state.result || !state.result.fit) {
+    if (!currentDisplayResult()?.fit) {
       showError(new Error("Run or evaluate a fit before preparing a record."));
       return;
     }
@@ -2082,8 +4032,24 @@ function bindEvents() {
     setStatus("Record form closed.");
   });
   $("saveRecordBtn").addEventListener("click", () => saveCurrentRecord().catch(showError));
-  $("exportPackageBtn").addEventListener("click", () => exportDataPackage().catch(showError));
+  $("exportPackageBtn").addEventListener("click", () => {
+    closeExportMenus();
+    exportDataPackage().catch(showError);
+  });
+  onIfPresent("exportComponentsCsvBtn", "click", () => {
+    closeExportMenus();
+    try {
+      exportComponentsCsv();
+    } catch (error) {
+      showError(error);
+    }
+  });
+  onIfPresent("exportComponentsXlsxBtn", "click", () => {
+    closeExportMenus();
+    exportComponentsXlsx().catch(showError);
+  });
   $("exportFitpackBtn").addEventListener("click", () => {
+    closeExportMenus();
     try {
       exportFitpack();
     } catch (error) {
@@ -2091,7 +4057,8 @@ function bindEvents() {
     }
   });
   $("modelBackToDataBtn").addEventListener("click", () => {
-    if (state.dataGrid) openDataPicker();
+    if (state.txtImport) showTxtImportPage();
+    else if (state.dataGrid) openDataPicker();
     else showHomePage();
   });
   $("modelRunFitBtn").addEventListener("click", () => {
@@ -2099,7 +4066,7 @@ function bindEvents() {
     runAnalysis().catch(showError);
   });
   $("reviewBackModelBtn").addEventListener("click", showModelPage);
-  $("reviewExportFitpackBtn").addEventListener("click", () => {
+  onIfPresent("reviewExportFitpackBtn", "click", () => {
     try {
       exportFitpack();
     } catch (error) {
@@ -2108,15 +4075,31 @@ function bindEvents() {
   });
   $("reviewManualFitBtn").addEventListener("click", showManualPage);
   $("reviewAcceptFitBtn").addEventListener("click", showSavePage);
-  $("manualBackReviewBtn").addEventListener("click", showResultPage);
-  $("manualAcceptBtn").addEventListener("click", showSavePage);
+  $("manualBackReviewBtn").addEventListener("click", () => {
+    cancelPendingManualEvaluation();
+    showResultPage();
+  });
+  $("manualAcceptBtn").addEventListener("click", acceptManualDraft);
   $("manualHistoryList").addEventListener("click", (event) => {
     const item = event.target.closest("[data-history-id]");
     if (item) restoreManualHistory(item.dataset.historyId);
   });
   $("manualClearHistoryBtn").addEventListener("click", clearManualHistory);
-  $("saveBackReviewBtn").addEventListener("click", showResultPage);
-  $("saveFitpackBtn").addEventListener("click", () => {
+  $("saveBackReviewBtn").addEventListener("click", closeSavePage);
+  onIfPresent("saveComponentsCsvBtn", "click", () => {
+    closeExportMenus();
+    try {
+      exportComponentsCsv();
+    } catch (error) {
+      showError(error);
+    }
+  });
+  onIfPresent("saveComponentsXlsxBtn", "click", () => {
+    closeExportMenus();
+    exportComponentsXlsx().catch(showError);
+  });
+  onIfPresent("saveFitpackBtn", "click", () => {
+    closeExportMenus();
     try {
       exportFitpack();
     } catch (error) {
@@ -2124,6 +4107,20 @@ function bindEvents() {
     }
   });
   $("saveAcceptedRecordBtn").addEventListener("click", () => saveAcceptedFromPage().catch(showError));
+  $("assistantClearBtn").addEventListener("click", resetAssistantConversation);
+  $("assistantSendBtn").addEventListener("click", () => sendAssistantQuestion().catch(showError));
+  $("assistantQuestion").addEventListener("keydown", (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+      sendAssistantQuestion().catch(showError);
+    }
+  });
+  onIfPresent("reviewAssistantClearBtn", "click", resetAssistantConversation);
+  onIfPresent("reviewAssistantSendBtn", "click", () => sendAssistantQuestion("reviewAssistantQuestion", "reviewAssistantSendBtn").catch(showError));
+  onIfPresent("reviewAssistantQuestion", "keydown", (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+      sendAssistantQuestion("reviewAssistantQuestion", "reviewAssistantSendBtn").catch(showError);
+    }
+  });
   $("acceptFitBtn").addEventListener("click", () => {
     showSavePage();
   });
@@ -2133,19 +4130,46 @@ function bindEvents() {
   $("fitMode").addEventListener("change", refreshFitModeUi);
   $("scanMToggle").addEventListener("change", refreshFitModeUi);
   $("voltageMode").addEventListener("change", () => {
+    state.userVoltageOverride = true;
     refreshVoltageModeUi();
     state.fixedMeasured = null;
     state.plotScale = null;
   });
+  onIfPresent("deviceStack", "click", (event) => {
+    const button = event.target.closest("[data-insert-after]");
+    if (button) {
+      addModifierLayer(button.dataset.insertAfter);
+      return;
+    }
+    const layer = event.target.closest("[data-device-layer]");
+    if (layer) selectDeviceLayer(layer.dataset.deviceLayer);
+  });
+  onIfPresent("deviceEditName", "input", (event) => updateSelectedDeviceLayer("name", event.target.value));
+  onIfPresent("deviceEditThickness", "input", (event) => updateSelectedDeviceLayer("thickness_nm", event.target.value));
+  onIfPresent("deviceEditAbsorption", "input", (event) => updateSelectedDeviceLayer("absorption_peak_nm", event.target.value));
+  onIfPresent("deviceEditorCloseBtn", "click", closeDeviceLayerEditor);
+  onIfPresent("saveAgingDays", "wheel", adjustAgingDaysByWheel, { passive: false });
+  onIfPresent("reviewFitCanvas", "mousemove", (event) => showChartTooltip($("reviewFitCanvas"), event));
+  onIfPresent("reviewFitCanvas", "mouseleave", hideChartTooltip);
+  onIfPresent("manualFitCanvas", "mousemove", (event) => showChartTooltip($("manualFitCanvas"), event));
+  onIfPresent("manualFitCanvas", "mouseleave", hideChartTooltip);
   $("fileInput").addEventListener("change", async () => {
     state.uploadId = null;
     state.selectedFileName = $("fileInput").files[0]?.name || "";
-    state.result = null;
+    clearFitResultState();
     state.fixedMeasured = null;
     state.plotScale = null;
     state.dataGrid = null;
     state.gridSelection = null;
+    state.userVoltageOverride = false;
+    state.txtImport = null;
+    state.txtSelectedBlockIds = new Set();
+    state.manualHistory = [];
+    state.manualHistoryActiveId = null;
+    state.assistantMessages = [];
     cancelPendingLiveEvaluation();
+    cancelPendingManualEvaluation();
+    renderAssistantMessages();
     updateFileSelectionUi();
     $("fileMeta").textContent = "Inspecting selected file...";
     $("recordStatus").textContent = "No record saved.";
@@ -2164,10 +4188,12 @@ function bindEvents() {
   $("currentColumn").addEventListener("input", updateColumnSuggestions);
   $("voltageColumn").addEventListener("input", updateColumnSuggestions);
   $("pickerVoltageStart").addEventListener("input", () => {
+    state.userVoltageOverride = true;
     $("voltageStart").value = $("pickerVoltageStart").value;
     syncGeneratedVoltageEnd();
   });
   $("pickerVoltageStep").addEventListener("input", () => {
+    state.userVoltageOverride = true;
     $("voltageStep").value = $("pickerVoltageStep").value;
     syncGeneratedVoltageEnd();
   });
@@ -2197,9 +4223,13 @@ function bindEvents() {
     $(id).addEventListener("input", () => {
       state.fixedMeasured = null;
       state.plotScale = null;
+      if (id.startsWith("voltage")) {
+        state.userVoltageOverride = true;
+      }
       if (id.startsWith("current")) {
         state.gridSelection = selectionFromCurrentFields();
-        syncGeneratedVoltageEnd();
+        const inferredVoltage = applyInferredVoltageForCurrent(state.gridSelection);
+        if (!inferredVoltage) syncGeneratedVoltageEnd();
         updateDataPickerReadout();
         renderDataGrid();
       }
@@ -2229,8 +4259,14 @@ updateColumnSuggestions();
 refreshVoltageModeUi();
 refreshFitModeUi();
 updateFileSelectionUi();
+renderDeviceStack();
 toggleRecordForm(false);
+initHomeParticleBackground();
+initHomeFitPreview();
 bindEvents();
+loadFitContract().catch(() => {
+  fitContract = null;
+});
 refreshRecords().catch(() => {
   $("recordsSummary").textContent = "No records loaded.";
 });
