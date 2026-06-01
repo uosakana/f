@@ -116,9 +116,21 @@ def _read_table(path: Path, cell_range: str | None, sheet_name: str | int | None
     return frame.to_numpy(dtype=float)
 
 
+def _json_cell(value: Any) -> Any:
+    if value is None:
+        return None
+    if isinstance(value, np.generic):
+        value = value.item()
+    if isinstance(value, float) and not np.isfinite(value):
+        return None
+    if pd.isna(value):
+        return None
+    return value
+
+
 def _preview_rows(frame: pd.DataFrame) -> list[list[Any]]:
-    clean = frame.where(pd.notna(frame), None)
-    return clean.values.tolist()
+    clean = frame.astype(object).where(pd.notna(frame), None)
+    return [[_json_cell(value) for value in row] for row in clean.itertuples(index=False, name=None)]
 
 
 def inspect_file(
@@ -277,6 +289,82 @@ def _looks_like_voltage_column(current: np.ndarray, voltage: np.ndarray) -> bool
     return abs(corr) >= 0.995 and step_rel_std <= 0.25 and similar_span and same_endpoints and bounded
 
 
+def _dominant_fraction(values: np.ndarray, predicate) -> float | None:
+    selected = np.asarray(values, dtype=float).reshape(-1)
+    if selected.size == 0:
+        return None
+    return float(np.mean(predicate(selected)))
+
+
+def _normalize_current_sign(voltage: np.ndarray, current: np.ndarray) -> tuple[np.ndarray, dict[str, Any]]:
+    v = np.asarray(voltage, dtype=float).reshape(-1)
+    j = np.asarray(current, dtype=float).reshape(-1)
+    normalized = j.copy()
+    info: dict[str, Any] = {
+        "expected": "signed_current: reverse bias V<0 should have J<0",
+        "action": "none",
+        "message": "Current signs already match the internal signed-current convention or were left unchanged.",
+    }
+    if v.size != j.size or v.size < 2 or not np.all(np.isfinite(v)) or not np.all(np.isfinite(j)):
+        info["action"] = "skipped"
+        info["message"] = "Current sign normalization skipped because the data are incomplete or non-finite."
+        return normalized, info
+
+    max_abs = float(np.max(np.abs(j))) if j.size else 0.0
+    threshold = max(max_abs * 1e-8, 1e-15)
+    valid = (np.abs(v) > 1e-12) & (np.abs(j) > threshold)
+    if int(np.sum(valid)) < max(2, min(6, v.size // 3)):
+        info["action"] = "skipped"
+        info["message"] = "Current sign normalization skipped because too few nonzero signed points were available."
+        return normalized, info
+
+    sign_agreement = np.sign(v[valid]) == np.sign(j[valid])
+    agreement = float(np.mean(sign_agreement))
+    info["sign_voltage_agreement"] = agreement
+
+    neg = valid & (v < 0.0)
+    pos = valid & (v > 0.0)
+    neg_positive = _dominant_fraction(j[neg], lambda values: values > 0.0)
+    pos_negative = _dominant_fraction(j[pos], lambda values: values < 0.0)
+    info["reverse_positive_fraction"] = neg_positive
+    info["forward_negative_fraction"] = pos_negative
+
+    same_positive = bool(np.all(j[valid] > 0.0))
+    same_negative = bool(np.all(j[valid] < 0.0))
+    if same_positive or same_negative:
+        signed = np.sign(v) * np.abs(normalized)
+        signed[v == 0.0] = normalized[v == 0.0]
+        normalized = signed
+        info["action"] = "signed_by_voltage"
+        info["message"] = "Current appeared to be stored as a one-sided magnitude; signs were assigned from voltage polarity."
+        return normalized, info
+
+    if agreement >= 0.8:
+        return normalized, info
+
+    if agreement <= 0.2:
+        normalized = -normalized
+        info["action"] = "flip_all"
+        info["message"] = "Current sign was globally flipped so V<0 maps to J<0 and V>0 maps to J>0."
+        return normalized, info
+
+    if neg_positive is not None and neg_positive >= 0.8 and (pos_negative is None or pos_negative < 0.5):
+        normalized[v < 0.0] = -np.abs(normalized[v < 0.0])
+        info["action"] = "reverse_magnitude_to_negative"
+        info["message"] = "Reverse-bias current looked like a positive magnitude; V<0 points were converted to negative current."
+        return normalized, info
+
+    if pos_negative is not None and pos_negative >= 0.8 and (neg_positive is None or neg_positive < 0.5):
+        normalized[v > 0.0] = np.abs(normalized[v > 0.0])
+        info["action"] = "forward_magnitude_to_positive"
+        info["message"] = "Forward-bias current looked like a negative magnitude; V>0 points were converted to positive current."
+        return normalized, info
+
+    info["action"] = "ambiguous"
+    info["message"] = "Current sign pattern was ambiguous; values were left unchanged."
+    return normalized, info
+
+
 def _table_to_dataset(raw: np.ndarray, selection: DataSelection) -> tuple[np.ndarray, np.ndarray, str]:
     table = np.asarray(raw, dtype=float)
     if table.ndim != 2:
@@ -307,6 +395,8 @@ def _validate_selection(selection: DataSelection) -> None:
 def load_dataset(selection: DataSelection) -> LoadedDataset:
     _validate_selection(selection)
     data_path = _normalize_path(selection.path)
+    source_voltage_range = selection.voltage_range
+    voltage_inference: dict[str, Any] | None = None
 
     if selection.current_range:
         current = _read_table(data_path, selection.current_range, selection.sheet_name).reshape(-1)
@@ -321,6 +411,10 @@ def load_dataset(selection: DataSelection) -> LoadedDataset:
                 selection.voltage_step,
             )
             mode = "generated_voltage_current_range"
+            voltage_inference = {
+                "action": "generated",
+                "message": "No explicit voltage range was submitted; generated voltage settings were used.",
+            }
             if _looks_like_voltage_column(current, voltage):
                 raise ValueError(
                     "Selected current range looks like a voltage column. "
@@ -330,6 +424,7 @@ def load_dataset(selection: DataSelection) -> LoadedDataset:
         raw = _read_table(data_path, selection.cell_range, selection.sheet_name)
         voltage, current, mode = _table_to_dataset(raw, selection)
 
+    current, sign_info = _normalize_current_sign(voltage, current)
     validate_input_data(voltage, current)
     return LoadedDataset(
         data_v=voltage,
@@ -340,12 +435,14 @@ def load_dataset(selection: DataSelection) -> LoadedDataset:
             "suffix": data_path.suffix.lower(),
             "sheet_name": selection.sheet_name,
             "cell_range": selection.cell_range,
-            "voltage_range": selection.voltage_range,
+            "voltage_range": source_voltage_range,
             "current_range": selection.current_range,
             "voltage_start": selection.voltage_start,
             "voltage_end": selection.voltage_end,
             "voltage_step": selection.voltage_step,
             "mode": mode,
+            "voltage_inference": voltage_inference,
+            "current_sign_convention": sign_info,
             "points": int(current.size),
         },
     )
