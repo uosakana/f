@@ -117,21 +117,45 @@ def load_records(record_dir: str | Path = DEFAULT_RECORD_DIR) -> list[dict[str, 
 
 
 def flatten_record(record: dict[str, Any]) -> dict[str, Any]:
+    result = record.get("result") or {}
     fit = _get(record, "result.fit", {}) or {}
     stats = fit.get("stats", {}) or {}
     diagnostics = fit.get("diagnostics", {}) or {}
     params = list(fit.get("params") or [])
     labels = record.get("labels", {}) or {}
     context = record.get("sample_context", {}) or {}
+    training_summary = record.get("training_summary", {}) or {}
+    fit_delta = record.get("fit_delta", {}) or {}
     settings = record.get("analysis_settings", {}) or {}
     weights = settings.get("region_weights", {}) or {}
     region = diagnostics.get("region_stats", {}) or {}
     component = diagnostics.get("component_percent", {}) or {}
     m_scan = _get(record, "result.m_scan", []) or []
     models = _get(record, "result.model_comparison", []) or []
+    post_models = _get(record, "result.post_fit_models", []) or []
     advice = _get(record, "result.advice", []) or []
     best_scan = m_scan[0] if m_scan else {}
     best_model = models[0] if models else {}
+    post_candidates = [
+        item
+        for item in post_models
+        if item.get("name") not in {"base_reference", "core_window_base"} and item.get("status") == "ok"
+    ]
+    selected_post = next(
+        (item for item in post_candidates if _get(item, "diagnostics.selected_for_replacement")),
+        {},
+    )
+    best_post_bic = min(
+        post_candidates,
+        key=lambda item: _as_float(item.get("bic"), float("inf")) or float("inf"),
+        default={},
+    )
+    best_post_mean = max(
+        post_candidates,
+        key=lambda item: _as_float(_get(item, "diagnostics.mean_improvement"), -float("inf")) or -float("inf"),
+        default={},
+    )
+    core_window = next((item for item in post_models if item.get("name") == "core_window_base"), {})
     top_advice = advice[0] if advice else {}
 
     row: dict[str, Any] = {
@@ -145,8 +169,15 @@ def flatten_record(record: dict[str, Any]) -> dict[str, Any]:
         "sample_role": context.get("role"),
         "sample_structure": context.get("structure"),
         "sample_process": context.get("process"),
+        "device_stack": json.dumps(context.get("device_stack") or [], ensure_ascii=False),
+        "aging_days": _as_float(context.get("aging_days")),
         "expected_outcome": context.get("expected_outcome"),
         "comparison_group": context.get("comparison_group"),
+        "manual_checkpoint_count": _as_float(training_summary.get("manual_checkpoint_count")),
+        "recommended_training_use": training_summary.get("recommended_training_use"),
+        "dominant_parameter_changes": json.dumps(training_summary.get("dominant_parameter_changes") or [], ensure_ascii=False),
+        "fit_mean_delta": _as_float(_get(fit_delta, "stats_delta.mean")),
+        "fit_max_delta": _as_float(_get(fit_delta, "stats_delta.max")),
         "accepted": bool(labels.get("accepted", False)),
         "manual_adjusted": bool(labels.get("manual_adjusted", False)),
         "quality": labels.get("quality"),
@@ -165,6 +196,9 @@ def flatten_record(record: dict[str, Any]) -> dict[str, Any]:
         "forward_weight": _as_float(weights.get("forward")),
         "high_forward_weight": _as_float(weights.get("high_forward")),
         "m": _as_float(fit.get("m")),
+        "n": _as_float(fit.get("n")),
+        "evaluator_kind": _get(record, "result.evaluator_kind"),
+        "display_fit_source": _get(record, "result.model_context.display_fit_source") or diagnostics.get("display_fit_source"),
         "J0": _as_float(params[0] if len(params) > 0 else None),
         "Rs": _as_float(params[1] if len(params) > 1 else None),
         "Rsh": _as_float(params[2] if len(params) > 2 else None),
@@ -193,6 +227,14 @@ def flatten_record(record: dict[str, Any]) -> dict[str, Any]:
         "best_scan_mean_error": _as_float(_get(best_scan, "stats.mean")),
         "best_model_name": best_model.get("name"),
         "best_model_bic": _as_float(best_model.get("bic")),
+        "selected_post_model_name": selected_post.get("name"),
+        "selected_post_model_confidence": _get(selected_post, "diagnostics.physical_confidence"),
+        "best_post_bic_model": best_post_bic.get("name"),
+        "best_post_bic_delta": _as_float(_get(best_post_bic, "diagnostics.bic_improvement")),
+        "best_post_mean_model": best_post_mean.get("name"),
+        "best_post_mean_delta": _as_float(_get(best_post_mean, "diagnostics.mean_improvement")),
+        "core_window_model_limited": bool(_get(core_window, "diagnostics.model_limited", False)),
+        "core_window_failure_regions": "|".join(_get(core_window, "diagnostics.failure_regions", []) or []),
         "source_path": _get(record, "result.dataset.path") or _get(record, "data_selection.path"),
         "current_range": _get(record, "data_selection.current_range") or _get(record, "result.dataset.current_range"),
         "cell_range": _get(record, "data_selection.cell_range") or _get(record, "result.dataset.cell_range"),
@@ -200,7 +242,7 @@ def flatten_record(record: dict[str, Any]) -> dict[str, Any]:
         "voltage_end": _as_float(_get(record, "data_selection.voltage_end")),
         "voltage_step": _as_float(_get(record, "data_selection.voltage_step")),
     }
-    row.update(curve_features(fit.get("series", {}) or {}))
+    row.update(curve_features(fit.get("series", {}) or result.get("series", {}) or _get(record, "component_series.data", {}) or {}))
     return row
 
 

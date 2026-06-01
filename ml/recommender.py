@@ -34,17 +34,20 @@ def _current_row(payload: dict[str, Any]) -> dict[str, Any]:
     result = payload.get("result") or payload
     fit = (result.get("fit") or {}) if isinstance(result, dict) else {}
     row: dict[str, Any] = {}
-    row.update(curve_features(fit.get("series", {}) or {}))
+    row.update(curve_features(fit.get("series", {}) or result.get("series", {}) or {}))
     stats = fit.get("stats", {}) or {}
     diagnostics = fit.get("diagnostics", {}) or {}
+    model_context = result.get("model_context", {}) or {}
     region = diagnostics.get("region_stats", {}) or {}
     row.update(
         {
             "mean_error": _as_float(stats.get("mean")),
             "max_error": _as_float(stats.get("max")),
             "m": _as_float(fit.get("m")),
-            "fit_strategy": diagnostics.get("strategy"),
+            "n": _as_float(fit.get("n")),
+            "fit_strategy": diagnostics.get("strategy") or model_context.get("strategy"),
             "worst_region": region.get("worst_region"),
+            "evaluator_kind": result.get("evaluator_kind"),
         }
     )
     return row

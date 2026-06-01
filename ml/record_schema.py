@@ -1,11 +1,36 @@
 from __future__ import annotations
 
+import copy
+import math
 from datetime import datetime
 from typing import Any
 
 
 SCHEMA_VERSION = 2
 RECORD_TYPE = "fit_label"
+COMPONENT_SERIES_KEYS = (
+    "voltage",
+    "measured",
+    "fitted",
+    "diode",
+    "recombination",
+    "diffusion",
+    "ohmic",
+    "nonohmic",
+    "relative_error",
+)
+REQUIRED_COMPONENT_SERIES_KEYS = ("voltage", "measured", "fitted", "diode", "ohmic", "nonohmic")
+COMPONENT_SERIES_COLUMNS = (
+    {"key": "voltage", "label": "Voltage(V)"},
+    {"key": "measured", "label": "Measured_Current(A)"},
+    {"key": "fitted", "label": "Fitted_Current(A)"},
+    {"key": "diode", "label": "Diode_Current(A)"},
+    {"key": "recombination", "label": "Recombination_Current(A)"},
+    {"key": "diffusion", "label": "Diffusion_Current(A)"},
+    {"key": "ohmic", "label": "Ohmic_Current(A)"},
+    {"key": "nonohmic", "label": "Nonohmic_Current(A)"},
+    {"key": "relative_error", "label": "Relative_Error(%)"},
+)
 
 QUALITY_VALUES = ("good", "acceptable", "poor", "reject")
 CONFIDENCE_VALUES = ("high", "medium", "low")
@@ -45,7 +70,7 @@ MAIN_ISSUE_VALUES = (
     "other",
 )
 NEXT_ACTION_VALUES = (
-    "rerun_m_scan",
+    "review_nonohmic_exponent",
     "retry_weighted",
     "manual_refit_needed",
     "collect_more_evidence",
@@ -83,6 +108,96 @@ def _number(value: Any, default: float | None = None) -> float | None:
     except (TypeError, ValueError):
         return default
     return number
+
+
+def _get_nested(mapping: dict[str, Any], path: tuple[str, ...]) -> Any:
+    current: Any = mapping
+    for key in path:
+        if not isinstance(current, dict):
+            return None
+        current = current.get(key)
+    return current
+
+
+def _numeric_list(values: Any) -> list[float | None]:
+    if values is None:
+        return []
+    try:
+        raw_values = list(values)
+    except TypeError:
+        raw_values = [values]
+
+    numbers: list[float | None] = []
+    for value in raw_values:
+        number = _number(value)
+        numbers.append(number if number is not None and math.isfinite(number) else None)
+    return numbers
+
+
+def normalize_component_series(raw: dict[str, Any] | None) -> dict[str, Any]:
+    source: Any = raw or {}
+    if isinstance(source, dict) and isinstance(source.get("data"), dict):
+        source = source["data"]
+    if not isinstance(source, dict):
+        source = {}
+
+    data = {key: _numeric_list(source.get(key)) for key in COMPONENT_SERIES_KEYS}
+    required_lengths = [len(data[key]) for key in REQUIRED_COMPONENT_SERIES_KEYS if data[key]]
+    point_count = min(required_lengths) if len(required_lengths) == len(REQUIRED_COMPONENT_SERIES_KEYS) else 0
+    if point_count:
+        data = {key: values[:point_count] for key, values in data.items()}
+
+    return {
+        "point_count": point_count,
+        "columns": list(COMPONENT_SERIES_COLUMNS),
+        "data": data,
+    }
+
+
+def component_series_is_complete(component_series: dict[str, Any] | None) -> bool:
+    if not isinstance(component_series, dict):
+        return False
+    data = component_series.get("data")
+    if not isinstance(data, dict):
+        return False
+    point_count = int(component_series.get("point_count") or 0)
+    if point_count <= 0:
+        return False
+    return all(len(data.get(key) or []) == point_count for key in REQUIRED_COMPONENT_SERIES_KEYS)
+
+
+def _raw_result_series(raw_result: dict[str, Any]) -> Any:
+    fit_series = _get_nested(raw_result, ("fit", "series"))
+    if fit_series:
+        return fit_series
+    if isinstance(raw_result, dict):
+        return raw_result.get("series")
+    return None
+
+
+def _fill_series_from_component_data(series: dict[str, Any], data: dict[str, Any]) -> None:
+    for key in COMPONENT_SERIES_KEYS:
+        if data.get(key) and not series.get(key):
+            series[key] = data[key]
+
+
+def _result_with_component_series(raw_result: dict[str, Any], component_series: dict[str, Any]) -> dict[str, Any]:
+    result = copy.deepcopy(raw_result or {})
+    fit = result.get("fit")
+    data = component_series.get("data") if isinstance(component_series, dict) else None
+    if isinstance(data, dict):
+        series = result.get("series")
+        if not isinstance(series, dict):
+            series = {}
+            result["series"] = series
+        _fill_series_from_component_data(series, data)
+    if isinstance(fit, dict) and isinstance(data, dict):
+        series = fit.get("series")
+        if not isinstance(series, dict):
+            series = {}
+            fit["series"] = series
+        _fill_series_from_component_data(series, data)
+    return result
 
 
 def _text_list(values: Any, allowed: tuple[str, ...] | None = None) -> list[str]:
@@ -126,6 +241,9 @@ def normalize_labels(raw: dict[str, Any] | None) -> dict[str, Any]:
 
 def normalize_sample_context(raw: dict[str, Any] | None) -> dict[str, Any]:
     context = raw or {}
+    device_stack = context.get("device_stack") or []
+    if not isinstance(device_stack, list):
+        device_stack = []
     return {
         "sample_id": _clean_text(context.get("sample_id"), max_len=120),
         "batch": _clean_text(context.get("batch"), max_len=120),
@@ -134,6 +252,18 @@ def normalize_sample_context(raw: dict[str, Any] | None) -> dict[str, Any]:
         "process": _clean_text(context.get("process"), max_len=500),
         "expected_outcome": _clean_text(context.get("expected_outcome"), max_len=500),
         "comparison_group": _clean_text(context.get("comparison_group"), max_len=120),
+        "aging_days": _number(context.get("aging_days"), 0.0),
+        "device_stack": [
+            {
+                "index": int(_number(layer.get("index"), idx) or idx),
+                "role": _clean_text(layer.get("role"), max_len=80),
+                "name": _clean_text(layer.get("name"), max_len=120),
+                "thickness_nm": _clean_text(layer.get("thickness_nm"), max_len=80),
+                "absorption_peak_nm": _clean_text(layer.get("absorption_peak_nm"), max_len=80),
+            }
+            for idx, layer in enumerate(device_stack)
+            if isinstance(layer, dict) and _clean_text(layer.get("name"), max_len=120)
+        ],
     }
 
 
@@ -162,6 +292,11 @@ def normalize_record_payload(
     saved_at: str | None = None,
 ) -> dict[str, Any]:
     timestamp = saved_at or datetime.now().isoformat(timespec="seconds")
+    raw_result = payload.get("result") or {}
+    component_series = normalize_component_series(
+        payload.get("component_series") or _raw_result_series(raw_result)
+    )
+    result = _result_with_component_series(raw_result, component_series)
     return {
         "schema_version": SCHEMA_VERSION,
         "record_type": RECORD_TYPE,
@@ -174,6 +309,9 @@ def normalize_record_payload(
         "analysis_settings": normalize_analysis_settings(payload.get("analysis_settings")),
         "manual_parameters": payload.get("manual_parameters") or {},
         "manual_history": payload.get("manual_history") or [],
+        "fit_delta": payload.get("fit_delta") or {},
+        "training_summary": payload.get("training_summary") or {},
+        "component_series": component_series,
         "labels": normalize_labels(payload.get("labels")),
-        "result": payload.get("result") or {},
+        "result": result,
     }
