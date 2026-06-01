@@ -181,15 +181,16 @@ def build_fit_advice(result: Any, model_comparison: list[Any] | None = None, m_s
     scans = list(m_scan or [])
     if scans:
         best_m = _as_float(getattr(scans[0], "m", None))
+        best_n = _as_float(getattr(scans[0], "n", None))
         grid = [_as_float(getattr(item, "m", None)) for item in scans]
         clean_grid = [value for value in grid if value is not None]
         if best_m is not None and clean_grid and best_m in {min(clean_grid), max(clean_grid)}:
             advice.append(
                 _advice(
                     "action",
-                    "Best m is at the scan edge",
+                    "Best exponent is at the scan edge",
                     f"The best scanned m is {best_m:.3g}, while the current grid spans {min(clean_grid):.3g} to {max(clean_grid):.3g}.",
-                    "Expand the m grid before deciding that the exponent is physically meaningful.",
+                    "Expand the exponent grid before deciding that the value is physically meaningful.",
                     {"scan_m": True, "m_center": best_m},
                 )
             )
@@ -197,13 +198,17 @@ def build_fit_advice(result: Any, model_comparison: list[Any] | None = None, m_s
             advice.append(
                 _advice(
                     "ok",
-                    "Final fit uses the best scanned m",
-                    f"The final fit and m scan agree at m={best_m:.3g}.",
-                    "Keep this m for the current window unless external evidence suggests a different leakage exponent.",
+                    "Final fit uses the best scanned exponent profile",
+                    f"The final fit and exponent profile agree at n={best_n:.3g}, m={best_m:.3g}." if best_n is not None else f"The final fit and m scan agree at m={best_m:.3g}.",
+                    "Keep this profile for the current window unless external evidence suggests different exponent bounds.",
                 )
             )
 
-    models = list(model_comparison or [])
+    models = [
+        item
+        for item in (model_comparison or [])
+        if getattr(getattr(item, "spec", None), "category", "baseline_chain") == "baseline_chain"
+    ]
     if len(models) >= 2:
         best = models[0]
         second = models[1]

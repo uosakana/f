@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import numpy as np
-from scipy.optimize import least_squares
+from scipy.optimize import differential_evolution, least_squares
 
 from fit.model import (
     calculate_currents,
@@ -13,9 +13,7 @@ from fit.model import (
     relative_errors,
     valid_error_mask,
 )
-
-
-PARAM_NAMES = ("J0", "Rs", "Rsh", "k")
+from fit.parameter_schema import PARAM_NAMES, PARAM_SCALE
 
 
 def _as_vector(values) -> np.ndarray:
@@ -28,7 +26,8 @@ def _copy_params_meta(params_meta: dict) -> dict:
 
 def _prepare_params_meta(params_meta: dict, config) -> dict:
     meta = _copy_params_meta(params_meta)
-    meta.setdefault("scale_factors", np.array([1e-9, 1e3, 1e7, 1e-8], dtype=float))
+    meta.setdefault("scale_factors", PARAM_SCALE.copy())
+    meta.setdefault("param_names", PARAM_NAMES)
     meta["x0"] = np.clip(_as_vector(meta["x0"]), _as_vector(meta["lb"]), _as_vector(meta["ub"]))
     meta["space"] = "log10" if getattr(config.optimization, "use_log_parameters", True) else "scaled"
     return meta
@@ -141,6 +140,40 @@ def run_with_multistart(
             best_x = result.x
             best_resnorm = resnorm
     return best_x, float(best_resnorm)
+
+
+def _residual_norm(fun: Callable[[np.ndarray], np.ndarray], x: np.ndarray) -> float:
+    residuals = _as_vector(fun(_as_vector(x)))
+    return float(np.sum(residuals**2))
+
+
+def run_with_differential_evolution(
+    fun: Callable[[np.ndarray], np.ndarray],
+    lb: np.ndarray,
+    ub: np.ndarray,
+    optcfg,
+    *,
+    rng: np.random.Generator | None = None,
+) -> tuple[np.ndarray, float]:
+    lb = _as_vector(lb)
+    ub = _as_vector(ub)
+    bounds = [(float(lo), float(hi)) for lo, hi in zip(lb, ub, strict=False)]
+    rng = rng or np.random.default_rng(optcfg.random_seed)
+    seed = int(rng.integers(0, np.iinfo(np.int32).max))
+
+    result = differential_evolution(
+        lambda x: _residual_norm(fun, x),
+        bounds=bounds,
+        strategy="best1bin",
+        maxiter=max(1, int(getattr(optcfg, "de_maxiter", 35))),
+        popsize=max(4, int(getattr(optcfg, "de_popsize", 8))),
+        tol=max(1e-6, float(getattr(optcfg, "de_tol", 0.02))),
+        mutation=getattr(optcfg, "de_mutation", (0.5, 1.0)),
+        recombination=float(getattr(optcfg, "de_recombination", 0.7)),
+        polish=False,
+        seed=seed,
+    )
+    return _as_vector(result.x), float(result.fun)
 
 
 def fit_negative_region(
@@ -414,6 +447,100 @@ def _maybe_enhance_positive_region(
     return optimized_params, fit_results
 
 
+def identifiability_diagnostics(
+    data_v: np.ndarray,
+    data_jd: np.ndarray,
+    params: np.ndarray,
+    params_meta: dict,
+    config,
+) -> dict:
+    voltage = _as_vector(data_v)
+    current = _as_vector(data_jd)
+    params = _as_vector(params)
+    lb = _as_vector(params_meta["lb"])
+    ub = _as_vector(params_meta["ub"])
+
+    baseline_predicted = diode_model(voltage, params, config)
+    baseline_stats = _stats(voltage, current, baseline_predicted, config)
+    perturbation_factors = {
+        "J0": (0.5, 2.0),
+        "Rs": (0.5, 2.0),
+        "Rsh": (0.2, 5.0),
+        "k": (0.2, 5.0),
+    }
+
+    by_parameter: dict[str, dict] = {}
+    weak_parameters: list[str] = []
+    strong_parameters: list[str] = []
+
+    for idx, name in enumerate(PARAM_NAMES):
+        perturbations: list[dict] = []
+        max_mean_delta = 0.0
+        max_relative_delta = 0.0
+
+        for factor in perturbation_factors.get(name, (0.5, 2.0)):
+            trial = params.copy()
+            trial[idx] = float(np.clip(params[idx] * factor, lb[idx], ub[idx]))
+            if np.isclose(trial[idx], params[idx]):
+                continue
+            try:
+                predicted = diode_model(voltage, trial, config)
+                stats = _stats(voltage, current, predicted, config)
+                mean_delta = abs(float(stats["mean"]) - float(baseline_stats["mean"]))
+            except Exception:
+                stats = {"mean": float("inf"), "max": float("inf")}
+                mean_delta = float("inf")
+
+            relative_delta = mean_delta / max(1.0, float(baseline_stats["mean"]))
+            max_mean_delta = max(max_mean_delta, mean_delta)
+            max_relative_delta = max(max_relative_delta, relative_delta)
+            perturbations.append(
+                {
+                    "factor": float(factor),
+                    "value": float(trial[idx]),
+                    "mean_error": float(stats["mean"]) if np.isfinite(stats["mean"]) else None,
+                    "max_error": float(stats["max"]) if np.isfinite(stats["max"]) else None,
+                    "mean_delta": float(mean_delta) if np.isfinite(mean_delta) else None,
+                }
+            )
+
+        near_lower = params[idx] <= lb[idx] * (1.0 + config.fitting.boundary_relative_tol)
+        near_upper = params[idx] >= ub[idx] / (1.0 + config.fitting.boundary_relative_tol)
+
+        if not np.isfinite(max_mean_delta):
+            classification = "unstable"
+        elif max_mean_delta < 0.3 and max_relative_delta < 0.25:
+            classification = "weak"
+        elif max_mean_delta < 1.5 and max_relative_delta < 1.0:
+            classification = "moderate"
+        else:
+            classification = "strong"
+
+        if classification in {"weak", "moderate"} and (near_lower or near_upper):
+            classification = "boundary_limited"
+        if classification in {"weak", "boundary_limited"}:
+            weak_parameters.append(name)
+        if classification == "strong":
+            strong_parameters.append(name)
+
+        by_parameter[name] = {
+            "classification": classification,
+            "max_mean_delta": float(max_mean_delta) if np.isfinite(max_mean_delta) else None,
+            "relative_sensitivity": float(max_relative_delta) if np.isfinite(max_relative_delta) else None,
+            "at_lower_bound": bool(near_lower),
+            "at_upper_bound": bool(near_upper),
+            "perturbations": perturbations,
+        }
+
+    return {
+        "baseline_mean_error": float(baseline_stats["mean"]),
+        "baseline_max_error": float(baseline_stats["max"]),
+        "weak_parameters": weak_parameters,
+        "strong_parameters": strong_parameters,
+        "by_parameter": by_parameter,
+    }
+
+
 def fit_diagnostics(
     data_v: np.ndarray,
     data_jd: np.ndarray,
@@ -455,10 +582,22 @@ def fit_diagnostics(
             boundary_hits.append({"parameter": name, "side": "upper", "value": float(value), "bound": float(ub)})
 
     stats = _stats(data_v, data_jd, fit_results["JD"], config)
+    identifiability = identifiability_diagnostics(data_v, data_jd, params, params_meta, config)
     warnings: list[str] = []
     for hit in boundary_hits:
+        parameter = str(hit["parameter"])
+        side = str(hit["side"])
+        if parameter == "k" and side == "lower":
+            k_info = (identifiability.get("by_parameter") or {}).get("k", {})
+            sensitivity = k_info.get("max_mean_delta")
+            if component_percent["nonohmic"] < 1.0 or (sensitivity is not None and float(sensitivity) < 0.3):
+                warnings.append(
+                    "k is at the lower bound because the non-ohmic branch is effectively unused; "
+                    "increasing k has little effect near this solution, so interpret this as a no-k/weak-k fit rather than a request to raise k."
+                )
+                continue
         warnings.append(
-            f"{hit['parameter']} reached the {hit['side']} bound; this parameter may be weakly identifiable."
+            f"{parameter} reached the {side} bound; this parameter may be weakly identifiable."
         )
     if leakage_ratio > 1e3:
         warnings.append(
@@ -470,12 +609,26 @@ def fit_diagnostics(
             f"{int(stats['excluded_points'])} near-zero/noise-floor point(s) were excluded from aggregate error metrics."
         )
 
+    initialization = params_meta.get("initialization")
+    if initialization:
+        requested = initialization.get("requested_method")
+        selected = initialization.get("selected")
+        if requested and selected and selected != requested:
+            warnings.append(
+                f"Initialization switched from requested {requested} to {selected} because it gave a better starting score."
+            )
+
+    for name in identifiability.get("weak_parameters", []):
+        warnings.append(f"{name} is weakly identifiable around the current solution; avoid over-interpreting it.")
+
     return {
         "stats": stats,
         "component_percent": component_percent,
         "negative_leakage_nonohmic_to_ohmic": float(leakage_ratio),
         "boundary_hits": boundary_hits,
         "warnings": warnings,
+        "initialization": initialization,
+        "identifiability": identifiability,
     }
 
 
@@ -498,6 +651,100 @@ def _print_diagnostics(diagnostics: dict) -> None:
     )
     for warning in diagnostics["warnings"]:
         print(f"Warning: {warning}")
+
+
+def _should_run_de_fallback(stats: dict[str, float], diagnostics: dict, config) -> bool:
+    if not getattr(config.optimization, "use_de_fallback", False):
+        return False
+    if float(stats.get("mean", np.inf)) >= float(getattr(config.optimization, "de_trigger_mean_error", np.inf)):
+        return True
+    if float(stats.get("max", np.inf)) >= float(getattr(config.optimization, "de_trigger_max_error", np.inf)):
+        return True
+    if diagnostics.get("boundary_hits"):
+        return True
+    return False
+
+
+def _run_de_fallback(
+    data_v: np.ndarray,
+    data_jd: np.ndarray,
+    params_meta: dict[str, np.ndarray],
+    config,
+    rng: np.random.Generator,
+) -> tuple[np.ndarray, dict]:
+    fun = lambda x: error_function(x, data_v, data_jd, params_meta, config, config.regularization.prior)
+    lb, ub = _scaled_bounds(params_meta)
+
+    print("\nMetaheuristic fallback: Differential Evolution global search...")
+    x_de, resnorm_de = run_with_differential_evolution(fun, lb, ub, config.optimization, rng=rng)
+    refine = _least_squares(fun, x_de, lb, ub, max_nfev=12000, tol=1e-12, optcfg=config.optimization)
+    if refine.success:
+        x_best = refine.x
+        resnorm_best = 2.0 * refine.cost
+    else:
+        x_best = x_de
+        resnorm_best = resnorm_de
+
+    params = _optimizer_to_params(x_best, params_meta)
+    params[1] = max(params[1], params_meta["lb"][1])
+    predicted = diode_model(data_v, params, config)
+    fit_results = {
+        "JD": predicted,
+        "resnorm": float(resnorm_best),
+        "relative_errors": relative_errors(predicted, data_jd),
+    }
+    diagnostics = fit_diagnostics(data_v, data_jd, params, fit_results, params_meta, config)
+    diagnostics["de_fallback"] = {
+        "attempted": True,
+        "used": True,
+        "de_resnorm": float(resnorm_de),
+        "refined_resnorm": float(resnorm_best),
+    }
+    fit_results["diagnostics"] = diagnostics
+    return params, fit_results
+
+
+def _maybe_apply_de_fallback(
+    data_v: np.ndarray,
+    data_jd: np.ndarray,
+    params: np.ndarray,
+    fit_results: dict,
+    params_meta: dict[str, np.ndarray],
+    config,
+    rng: np.random.Generator,
+) -> tuple[np.ndarray, dict]:
+    diagnostics = fit_results.get("diagnostics")
+    if diagnostics is None:
+        diagnostics = fit_diagnostics(data_v, data_jd, params, fit_results, params_meta, config)
+        fit_results["diagnostics"] = diagnostics
+
+    if not _should_run_de_fallback(diagnostics["stats"], diagnostics, config):
+        diagnostics["de_fallback"] = {"attempted": False, "used": False}
+        fit_results["diagnostics"] = diagnostics
+        return params, fit_results
+
+    de_params, de_fit = _run_de_fallback(data_v, data_jd, params_meta, config, rng)
+    current_stats = diagnostics["stats"]
+    de_stats = de_fit["diagnostics"]["stats"]
+    mean_improvement = float(current_stats["mean"]) - float(de_stats["mean"])
+    max_improvement = float(current_stats["max"]) - float(de_stats["max"])
+    threshold = float(config.optimization.min_retry_improvement)
+
+    if mean_improvement > threshold or (abs(mean_improvement) <= threshold and max_improvement > threshold):
+        de_fit["diagnostics"]["de_fallback"]["selected_over_previous"] = True
+        print("Using Differential Evolution fallback result because it improved the aggregate error.")
+        return de_params, de_fit
+
+    diagnostics["de_fallback"] = {
+        "attempted": True,
+        "used": False,
+        "candidate_mean_error": float(de_stats["mean"]),
+        "candidate_max_error": float(de_stats["max"]),
+        "selected_over_previous": False,
+    }
+    fit_results["diagnostics"] = diagnostics
+    print("Keeping the existing fit; Differential Evolution fallback did not improve the aggregate error.")
+    return params, fit_results
 
 
 def final_optimization(
@@ -636,7 +883,7 @@ def perform_fitting(
     fast_params, fast_fit = final_optimization(data_v, data_jd, x0_scaled, params_meta, config, rng, max_attempts=1)
     fast_stats = fast_fit["diagnostics"]["stats"]
     if _fit_meets_target(fast_stats, config) or not config.optimization.staged_fallback:
-        return fast_params, fast_fit
+        return _maybe_apply_de_fallback(data_v, data_jd, fast_params, fast_fit, params_meta, config, rng)
 
     print("\nFast path did not meet the target; running staged physical fallback...")
     staged_start = _params_to_optimizer(params_meta["x0"], params_meta)
@@ -661,7 +908,7 @@ def perform_fitting(
         or (abs(mean_improvement) <= config.optimization.min_retry_improvement and max_improvement > config.optimization.min_retry_improvement)
     ):
         print("\nUsing staged fallback result because it improved the aggregate error.")
-        return staged_params, staged_fit
+        return _maybe_apply_de_fallback(data_v, data_jd, staged_params, staged_fit, params_meta, config, rng)
 
     print("\nUsing fast-path result; staged fallback did not improve the aggregate error.")
-    return fast_params, fast_fit
+    return _maybe_apply_de_fallback(data_v, data_jd, fast_params, fast_fit, params_meta, config, rng)
