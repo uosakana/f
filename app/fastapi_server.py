@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from urllib.parse import quote
 
 import uvicorn
@@ -10,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api_utils import (
     STATIC_DIR,
     UPLOADS,
+    cleanup_uploads,
     fit_contract_payload,
     save_upload,
     json_compatible,
@@ -37,7 +39,15 @@ from app_services.record_service import (
 from contracts import app_contract_payload
 
 
-app = FastAPI(title="Dark Current Fitting Workbench", version="0.1.0")
+@asynccontextmanager
+async def app_lifespan(_app: FastAPI):
+    try:
+        yield
+    finally:
+        cleanup_uploads(all_files=True)
+
+
+app = FastAPI(title="Dark Current Fitting Workbench", version="0.1.0", lifespan=app_lifespan)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 

@@ -115,6 +115,10 @@ whitespace errors.
 
 ## Runtime Cleanup
 
+The web app automatically clears `app_data/uploads/` when the local FastAPI
+process shuts down normally. These files are temporary import caches, not saved
+records.
+
 Preview ignored upload cleanup without deleting files:
 
 ```powershell

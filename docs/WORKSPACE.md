@@ -31,6 +31,10 @@ The following are runtime or experiment outputs and should stay out of normal so
 
 If curated training examples are ever versioned, put only reviewed and de-identified examples under a dedicated versioned directory such as `datasets/curated/`.
 
+`app_data/uploads/` is a temporary import cache. The FastAPI app clears it on
+normal shutdown; use the cleanup tool below for stale files left by forced exits
+or interrupted development servers.
+
 Preview ignored runtime cleanup before deleting upload or generated record data:
 
 ```powershell

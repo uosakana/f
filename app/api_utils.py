@@ -71,6 +71,67 @@ def save_upload(filename: str | None, content: bytes) -> tuple[str, Path]:
     return upload_id, file_path
 
 
+def cleanup_uploads(
+    *,
+    upload_dir: str | Path | None = None,
+    upload_map: dict[str, Path] | None = None,
+    all_files: bool = False,
+) -> dict[str, Any]:
+    directory = Path(upload_dir) if upload_dir is not None else UPLOAD_DIR
+    directory = directory.resolve()
+    uploads = UPLOADS if upload_map is None else upload_map
+    targets: set[Path] = set()
+
+    if all_files and directory.exists():
+        targets.update(path for path in directory.rglob("*") if path.is_file())
+    else:
+        targets.update(Path(path) for path in uploads.values())
+
+    deleted_files = 0
+    deleted_bytes = 0
+    errors: list[str] = []
+    deleted_paths: set[Path] = set()
+
+    for target in sorted(targets):
+        path = target.resolve()
+        if directory not in path.parents:
+            errors.append(f"Skipped path outside upload dir: {path}")
+            continue
+        if not path.exists():
+            deleted_paths.add(path)
+            continue
+        if not path.is_file():
+            continue
+        try:
+            size = path.stat().st_size
+            path.unlink()
+            deleted_files += 1
+            deleted_bytes += size
+            deleted_paths.add(path)
+        except OSError as exc:
+            errors.append(f"{path}: {exc}")
+
+    if all_files:
+        uploads.clear()
+    else:
+        for upload_id, path in list(uploads.items()):
+            if Path(path).resolve() in deleted_paths:
+                uploads.pop(upload_id, None)
+
+    if directory.exists():
+        for child in sorted((path for path in directory.rglob("*") if path.is_dir()), reverse=True):
+            try:
+                child.rmdir()
+            except OSError:
+                pass
+
+    return {
+        "deleted_files": deleted_files,
+        "deleted_bytes": deleted_bytes,
+        "errors": errors,
+    }
+
+
 def save_record(payload: dict[str, Any]) -> Path:
     RECORD_DIR.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
