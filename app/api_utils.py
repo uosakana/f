@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import re
 import sys
 import uuid
@@ -13,8 +14,11 @@ import numpy as np
 from ml.record_schema import component_series_is_complete, normalize_record_payload
 from fit.advice import build_fit_advice
 from fit.parameter_schema import (
+    DEFAULT_M,
     DEFAULT_M_VALUES,
+    DEFAULT_N,
     DEFAULT_N_VALUES,
+    POST_FIT_EVALUATOR_KIND,
     fit_contract_payload,
     manual_capability_payload,
     model_context_payload,
@@ -47,6 +51,9 @@ class FitResultPayload(TypedDict, total=False):
     parameter_schema: dict[str, Any]
     manual_capability: dict[str, Any]
     evaluator_kind: str
+    candidates: list[dict[str, Any]]
+    product_fit_mode: str
+    run_snapshot: dict[str, Any]
 
 
 def safe_name(name: str | None) -> str:
@@ -182,6 +189,122 @@ def dataset_import_notes(source: dict[str, Any]) -> list[str]:
     return notes
 
 
+def _numeric_range(values: Any) -> dict[str, Any] | None:
+    try:
+        array = np.asarray(values, dtype=float)
+    except (TypeError, ValueError):
+        return None
+    if array.size == 0:
+        return None
+    finite = array[np.isfinite(array)]
+    if finite.size == 0:
+        return None
+    minimum = float(np.min(finite))
+    maximum = float(np.max(finite))
+    return {
+        "min": minimum,
+        "max": maximum,
+        "span": maximum - minimum,
+    }
+
+
+def _snapshot_hash(snapshot: dict[str, Any]) -> str:
+    stable = json.dumps(json_compatible(snapshot), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(stable.encode("utf-8")).hexdigest()[:12]
+
+
+def _snapshot_settings(settings: dict[str, Any] | None, product_fit_mode: str | None) -> dict[str, Any]:
+    if settings is None:
+        settings = {}
+    keys = (
+        "fit_strategy",
+        "sweep_strategies",
+        "scan_m",
+        "scan_n",
+        "use_best_m_after_scan",
+        "compare_models",
+        "post_fit_models",
+        "ml_assist_enabled",
+        "ml_assist_mode",
+    )
+    payload = {key: settings.get(key) for key in keys if key in settings}
+    if product_fit_mode:
+        payload["product_fit_mode"] = product_fit_mode
+    return payload
+
+
+def run_snapshot_payload(
+    dataset,
+    analysis,
+    *,
+    product_fit_mode: str | None = None,
+    analysis_settings: dict[str, Any] | None = None,
+    ranked_candidates: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    source = dataset.source or {}
+    source_path = source.get("path") or ""
+    path = Path(source_path) if source_path else None
+    fit = getattr(analysis, "fit", None)
+    diagnostics = getattr(fit, "diagnostics", {}) if fit is not None else {}
+    stats = getattr(fit, "stats", {}) if fit is not None else {}
+    config = getattr(analysis, "config", None) or getattr(fit, "config", None)
+    current_model_label = (
+        diagnostics.get("candidate_label")
+        or diagnostics.get("model_name")
+        or diagnostics.get("model_stage")
+        or diagnostics.get("display_fit_source")
+        or "current_fit"
+    )
+    snapshot = {
+        "schema_version": 1,
+        "data": {
+            "file_name": path.name if path is not None else source_path,
+            "path": source_path,
+            "suffix": source.get("suffix") or (path.suffix.lower() if path is not None else ""),
+            "source_mode": source.get("mode"),
+            "sheet_name": source.get("sheet_name"),
+            "cell_range": source.get("cell_range"),
+            "voltage_range": source.get("voltage_range"),
+            "current_range": source.get("current_range"),
+            "generated_voltage": {
+                "start": source.get("voltage_start"),
+                "end": source.get("voltage_end"),
+                "step": source.get("voltage_step"),
+            },
+            "points": int(source.get("points") or len(dataset.data_v)),
+            "voltage": _numeric_range(dataset.data_v),
+            "current": _numeric_range(dataset.data_jd),
+        },
+        "analysis": {
+            "settings": _snapshot_settings(analysis_settings, product_fit_mode),
+            "candidate_counts": {
+                "ranked": len(ranked_candidates or []),
+                "strategy": len(getattr(analysis, "strategy_sweep", []) or []),
+                "nm_profile": len(getattr(analysis, "m_scan", []) or []),
+                "m_models": len(getattr(analysis, "model_comparison", []) or []),
+                "post_fit": len(getattr(analysis, "post_fit_models", []) or []),
+            },
+            "current_model": {
+                "source": diagnostics.get("display_fit_source") or "primary_fit",
+                "label": current_model_label,
+                "mean_error": stats.get("mean"),
+                "max_error": stats.get("max"),
+            },
+        },
+        "engine": {},
+    }
+    if config is not None:
+        snapshot["engine"] = {
+            "random_seed": getattr(getattr(config, "optimization", None), "random_seed", None),
+            "multistart_points": getattr(getattr(config, "optimization", None), "multistart_points", None),
+            "physics_n": getattr(getattr(config, "physics", None), "n", None),
+            "physics_m": getattr(getattr(config, "physics", None), "m", None),
+            "temperature_K": getattr(getattr(config, "physics", None), "T", None),
+        }
+    snapshot["snapshot_id"] = f"run_{_snapshot_hash(snapshot)}"
+    return json_compatible(snapshot)
+
+
 def serialize_model_fit(item) -> dict[str, Any]:
     diagnostics = item.diagnostics
     return {
@@ -286,6 +409,181 @@ def _fit_series(dataset, fit) -> dict[str, Any]:
     return series
 
 
+def _fit_candidate_payload(
+    dataset,
+    fit,
+    *,
+    source: str,
+    label: str,
+    reason: str,
+    is_primary: bool = False,
+    diagnostic_only: bool = False,
+) -> dict[str, Any]:
+    manual_capability = manual_capability_payload(fit)
+    series = _fit_series(dataset, fit)
+    return {
+        "source": source,
+        "label": label,
+        "reason": reason,
+        "is_primary": is_primary,
+        "diagnostic_only": diagnostic_only,
+        "promotable": not diagnostic_only,
+        "n": fit.n,
+        "m": fit.m,
+        "params": fit.params,
+        "stats": fit.stats,
+        "model_context": model_context_payload(fit),
+        "parameter_schema": parameter_schema_payload(fit),
+        "manual_capability": manual_capability,
+        "evaluator_kind": manual_capability["evaluator_kind"],
+        "fit": {
+            "n": fit.n,
+            "m": fit.m,
+            "params": fit.params,
+            "stats": fit.stats,
+            "diagnostics": fit.diagnostics,
+            "series": series,
+        },
+        "series": series,
+    }
+
+
+def _model_candidate_payload(row: dict[str, Any]) -> dict[str, Any]:
+    category = row.get("category")
+    diagnostic_only = category == "diagnostic_ablation"
+    label = row.get("display_name") or f"{row.get('stage') or 'M?'}: {row.get('name') or 'model'}"
+    return {
+        "source": "diagnostic_ablation" if diagnostic_only else "baseline_family",
+        "label": label,
+        "reason": "Baseline family comparison candidate.",
+        "is_primary": False,
+        "diagnostic_only": diagnostic_only,
+        "promotable": False,
+        "n": None,
+        "m": None,
+        "params": row.get("params"),
+        "stats": row.get("stats") or {},
+        "model_context": {"model_stage": row.get("stage"), "model_name": row.get("name")},
+        "manual_capability": {
+            "can_evaluate": False,
+            "evaluator_kind": "baseline_family_summary",
+            "reason": "This candidate is a serialized model comparison row; promotion will be handled by the candidate switch flow.",
+        },
+        "evaluator_kind": "baseline_family_summary",
+        "fit": None,
+    }
+
+
+def _post_fit_parameter_schema(row: dict[str, Any], diagnostics: dict[str, Any]) -> dict[str, Any]:
+    raw_params = row.get("params")
+    raw_names = row.get("param_names")
+    params = list(raw_params) if raw_params is not None else []
+    names = list(raw_names) if raw_names is not None else []
+    if not names:
+        names = [f"p{index + 1}" for index in range(len(params))]
+    parameters: list[dict[str, Any]] = []
+    for index, name in enumerate(names):
+        item: dict[str, Any] = {"name": str(name)}
+        if index < len(params):
+            try:
+                item["value"] = float(params[index])
+            except (TypeError, ValueError):
+                item["value"] = params[index]
+        parameters.append(item)
+    fixed_ideality = diagnostics.get("fixed_ideality") or {}
+    return {
+        "kind": POST_FIT_EVALUATOR_KIND,
+        "parameters": parameters,
+        "exponents": {
+            "n": float(row.get("n") or fixed_ideality.get("recombination") or DEFAULT_N),
+            "m": float(row.get("m") or fixed_ideality.get("diffusion") or DEFAULT_M),
+        },
+        "optimizer_space": None,
+    }
+
+
+def _post_fit_candidate_payload(row: dict[str, Any]) -> dict[str, Any]:
+    diagnostics = row.get("diagnostics") or {}
+    return {
+        "source": "post_fit_diagnostic",
+        "label": row.get("name") or diagnostics.get("model_stage") or "Post-fit diagnostic",
+        "reason": diagnostics.get("selection_reason") or "Physical diagnostic candidate.",
+        "is_primary": False,
+        "diagnostic_only": not bool(diagnostics.get("selected_for_replacement")),
+        "promotable": bool(diagnostics.get("selected_for_replacement")),
+        "n": row.get("n"),
+        "m": row.get("m"),
+        "params": row.get("params"),
+        "stats": row.get("stats") or {},
+        "diagnostics": diagnostics,
+        "model_context": {"model_stage": diagnostics.get("model_stage"), "model_name": row.get("name")},
+        "parameter_schema": _post_fit_parameter_schema(row, diagnostics),
+        "manual_capability": {
+            "can_evaluate": False,
+            "evaluator_kind": POST_FIT_EVALUATOR_KIND,
+            "reason": "Post-fit candidates are not reproducible by the base manual evaluator.",
+        },
+        "evaluator_kind": POST_FIT_EVALUATOR_KIND,
+        "fit": None,
+        "series": row.get("series"),
+    }
+
+
+def _candidate_sort_key(candidate: dict[str, Any]) -> tuple[float, float, int]:
+    stats = candidate.get("stats") or {}
+    mean = stats.get("mean")
+    max_error = stats.get("max")
+    try:
+        mean_value = float(mean)
+    except (TypeError, ValueError):
+        mean_value = float("inf")
+    try:
+        max_value = float(max_error)
+    except (TypeError, ValueError):
+        max_value = float("inf")
+    priority = 0 if candidate.get("is_primary") else 1
+    return (mean_value, max_value, priority)
+
+
+def analysis_candidates_payload(dataset, analysis, model_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    candidates: list[dict[str, Any]] = []
+    if analysis.fit is not None:
+        source = analysis.fit.diagnostics.get("display_fit_source") or "primary_fit"
+        candidates.append(_fit_candidate_payload(
+            dataset,
+            analysis.fit,
+            source=source,
+            label="Primary fit",
+            reason="Current displayed fit.",
+            is_primary=True,
+            diagnostic_only=False,
+        ))
+    for item in getattr(analysis, "strategy_sweep", []) or []:
+        label = item.diagnostics.get("strategy_preset") or item.diagnostics.get("strategy") or "Strategy candidate"
+        candidates.append(_fit_candidate_payload(
+            dataset,
+            item,
+            source="strategy_sweep",
+            label=str(label),
+            reason="Strategy sweep candidate.",
+        ))
+    for item in getattr(analysis, "m_scan", []) or []:
+        candidates.append(_fit_candidate_payload(
+            dataset,
+            item,
+            source="nm_profile",
+            label=f"Effective n/m profile n={float(item.n):.3g}, m={float(item.m):.3g}",
+            reason="Effective exponent profile candidate.",
+        ))
+    candidates.extend(_model_candidate_payload(row) for row in model_rows)
+    candidates.extend(_post_fit_candidate_payload(row) for row in getattr(analysis, "post_fit_models", []) or [])
+
+    ranked = sorted(candidates, key=_candidate_sort_key)[:3]
+    for index, candidate in enumerate(ranked, start=1):
+        candidate["rank"] = index
+    return ranked
+
+
 def _attach_fit_result_contract(payload: dict[str, Any], dataset, fit, series: dict[str, Any]) -> FitResultPayload:
     manual_capability = manual_capability_payload(fit)
     payload["schema_version"] = 1
@@ -311,6 +609,7 @@ def fit_payload(dataset, fit, *, notes: list[str] | None = None) -> FitResultPay
         "advice": build_fit_advice(fit),
         "m_scan": [],
         "model_comparison": [],
+        "candidates": [],
         "fit": {
             "n": fit.n,
             "m": fit.m,
@@ -320,6 +619,19 @@ def fit_payload(dataset, fit, *, notes: list[str] | None = None) -> FitResultPay
             "series": series,
         },
     }
+    payload["candidates"] = [
+        {
+            **_fit_candidate_payload(
+                dataset,
+                fit,
+                source=fit.diagnostics.get("display_fit_source") or "primary_fit",
+                label="Primary fit",
+                reason="Current displayed fit.",
+                is_primary=True,
+            ),
+            "rank": 1,
+        }
+    ]
     _attach_fit_result_contract(payload, dataset, fit, series)
     return json_compatible(payload)
 
@@ -331,5 +643,11 @@ def analysis_payload(dataset, analysis) -> FitResultPayload:
 
     payload = serialize_fit(analysis)
     payload["notes"] = dataset_import_notes(dataset.source) + list(payload.get("notes") or [])
+    payload["candidates"] = analysis_candidates_payload(dataset, analysis, payload.get("model_comparison", []))
+    payload["run_snapshot"] = run_snapshot_payload(
+        dataset,
+        analysis,
+        ranked_candidates=payload["candidates"],
+    )
     _attach_fit_result_contract(payload, dataset, fit, _fit_series(dataset, fit))
     return json_compatible(payload)

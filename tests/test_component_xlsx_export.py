@@ -3,12 +3,12 @@ from io import BytesIO
 
 from openpyxl import load_workbook
 
-from app.fastapi_server import _component_workbook_bytes
+from app_services.export_service import component_workbook_bytes
 
 
 class ComponentXlsxExportTests(unittest.TestCase):
     def test_component_workbook_contains_series_and_metadata(self):
-        content = _component_workbook_bytes(
+        content = component_workbook_bytes(
             {
                 "point_count": 2,
                 "columns": [
