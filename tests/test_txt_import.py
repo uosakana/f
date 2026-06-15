@@ -48,6 +48,20 @@ class TxtImportExportTests(unittest.TestCase):
         self.assertEqual(block["columns"]["y_kind"], "ABS_I")
         self.assertIn("abs(I)", block["columns"]["y"])
 
+    def test_headerless_numeric_txt_is_not_treated_as_jv_export(self):
+        parsed = parse_txt_rows(
+            [
+                ["-0.5", "1e-9", "2e-9"],
+                ["-0.4", "1.5e-9", "2.5e-9"],
+                ["-0.3", "2e-9", "3e-9"],
+            ],
+            ["-0.5\t1e-9\t2e-9", "-0.4\t1.5e-9\t2.5e-9", "-0.3\t2e-9\t3e-9"],
+        )
+
+        self.assertEqual(parsed["format"], "unknown")
+        self.assertEqual(parsed["ok_blocks"], 0)
+        self.assertEqual(parsed["blocks"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
