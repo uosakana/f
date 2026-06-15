@@ -22,6 +22,7 @@ app_data/smoke/
 app_data/*.log
 app_data/*.out
 app_data/*.err
+app_data/cleanup_report.md
 
 # Generated fitting outputs
 outputs/
@@ -36,6 +37,10 @@ dist/
 *.xls
 *.pdf
 /*.txt
+/*.png
+/*.jpg
+/*.jpeg
+/app/static/workflow-menu-concepts.html
 tmp_pdf_pages/
 
 # Editor/system files
