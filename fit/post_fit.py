@@ -274,6 +274,30 @@ def _failure_regions(region: dict[str, Any], config: Config) -> list[str]:
     return failures
 
 
+def _display_series(
+    voltage: np.ndarray,
+    current: np.ndarray,
+    fitted: np.ndarray,
+    *,
+    diode: np.ndarray | None = None,
+    ohmic: np.ndarray | None = None,
+    nonohmic: np.ndarray | None = None,
+) -> dict[str, np.ndarray]:
+    v = _as_vector(voltage)
+    j = _as_vector(current)
+    y = _as_vector(fitted)
+    zeros = np.zeros_like(y)
+    return {
+        "voltage": v,
+        "measured": j,
+        "fitted": y,
+        "diode": _as_vector(diode) if diode is not None else y,
+        "ohmic": _as_vector(ohmic) if ohmic is not None else zeros,
+        "nonohmic": _as_vector(nonohmic) if nonohmic is not None else zeros,
+        "relative_error": relative_errors(y, j),
+    }
+
+
 def _base_reference_result(
     voltage: np.ndarray,
     current: np.ndarray,
@@ -294,6 +318,14 @@ def _base_reference_result(
         "aic": aic,
         "bic": bic,
         "free_parameter_count": free_count,
+        "series": _display_series(
+            voltage,
+            current,
+            base_fit.fit_results["JD"],
+            diode=base_fit.currents.diode,
+            ohmic=base_fit.currents.ohmic,
+            nonohmic=base_fit.currents.nonohmic,
+        ),
         "diagnostics": {
             "physical_confidence": "baseline",
             "publication_confidence": "standard_model",
@@ -586,6 +618,37 @@ def double_diode_model(
     return (v - v_drop) / params[2]
 
 
+def double_diode_series(
+    voltage: np.ndarray,
+    current: np.ndarray,
+    params: np.ndarray,
+    config: Config,
+    n1: float = 1.0,
+    n2: float = 2.0,
+) -> dict[str, np.ndarray]:
+    v = _as_vector(voltage)
+    values = _as_vector(params)
+    v_drop = solve_double_diode_v_drop(v, values, config, n1, n2)
+    physics = config.physics
+    diode_1 = values[0] * (_safe_exp(physics.A * v_drop / n1) - 1.0)
+    diode_2 = values[1] * (_safe_exp(physics.A * v_drop / n2) - 1.0)
+    ohmic = v_drop / values[3]
+    nonohmic = values[4] * np.abs(v_drop) ** physics.m * np.sign(v_drop)
+    fitted = (v - v_drop) / values[2]
+    series = _display_series(
+        v,
+        current,
+        fitted,
+        diode=diode_1 + diode_2,
+        ohmic=ohmic,
+        nonohmic=nonohmic,
+    )
+    series["diode_1"] = diode_1
+    series["diode_2"] = diode_2
+    series["v_drop"] = v_drop
+    return series
+
+
 def _dd_optimizer_to_params(x: np.ndarray) -> np.ndarray:
     return np.power(10.0, _as_vector(x))
 
@@ -825,6 +888,8 @@ def dual_recombination_diffusion_series(
     ohmic = v_drop / values[3]
     fitted = (v - v_drop) / values[2]
     return {
+        "voltage": v,
+        "measured": j,
         "fitted": fitted,
         "diode": recombination + diffusion,
         "ohmic": ohmic,
@@ -1193,6 +1258,7 @@ def _run_cqd_heterointerface_fit(
         {
             "model_stage": "M8",
             "mechanism": "cqd_heterointerface_dark_current",
+            "component_series_kind": "total_only",
             "source": [
                 "https://doi.org/10.1021/acs.nanolett.3c02899",
                 "nl3c02899_si_001.pdf Eq. S20" if not simplified else "nl3c02899_si_001.pdf Eq. S25",
@@ -1229,6 +1295,7 @@ def _run_cqd_heterointerface_fit(
         "aic": aic,
         "bic": bic,
         "free_parameter_count": len(params),
+        "series": _display_series(voltage, current, predicted),
         "diagnostics": diagnostics,
     }
 
@@ -1365,6 +1432,7 @@ def _run_double_diode_fit(
         "aic": aic,
         "bic": bic,
         "free_parameter_count": free_count,
+        "series": double_diode_series(voltage, current, model_params, config, n1, n2),
         "diagnostics": diagnostics,
     }
 
@@ -1494,6 +1562,36 @@ def extended_model(kind: str, voltage: np.ndarray, params: np.ndarray, config: C
     return (v - v_drop) / params[1]
 
 
+def extended_series(
+    kind: str,
+    voltage: np.ndarray,
+    current: np.ndarray,
+    params: np.ndarray,
+    config: Config,
+) -> dict[str, np.ndarray]:
+    v = _as_vector(voltage)
+    values = _as_vector(params)
+    v_drop = solve_extended_v_drop(kind, v, values, config)
+    physics = config.physics
+    diode = values[0] * (_safe_exp(physics.A * v_drop / physics.n) - 1.0)
+    ohmic = v_drop / values[2]
+    empirical_nonohmic = values[3] * np.abs(v_drop) ** physics.m * np.sign(v_drop)
+    extra = _extended_extra_current(kind, v_drop, values)
+    fitted = (v - v_drop) / values[1]
+    series = _display_series(
+        v,
+        current,
+        fitted,
+        diode=diode,
+        ohmic=ohmic,
+        nonohmic=empirical_nonohmic + extra,
+    )
+    series["empirical_nonohmic"] = empirical_nonohmic
+    series["extra_current"] = extra
+    series["v_drop"] = v_drop
+    return series
+
+
 def _extended_residuals_from_params(
     kind: str,
     params: np.ndarray,
@@ -1619,6 +1717,7 @@ def _run_extended_candidate(
         "aic": aic,
         "bic": bic,
         "free_parameter_count": len(params),
+        "series": extended_series(kind, voltage, current, params, config),
         "diagnostics": diagnostics,
     }
 
