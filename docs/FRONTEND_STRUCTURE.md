@@ -1,12 +1,14 @@
 # Frontend Structure
 
-The current frontend intentionally remains a static HTML/CSS/JS app served by FastAPI. There is no bundler or Node dependency in the runtime path, so cleanup should keep browser globals stable until a separate module split is planned and tested.
+The runtime frontend is the static HTML/CSS/JS app served by FastAPI.
 
-## Files
+## Runtime Files
 
 - `app/static/index.html` owns the page sections, stable DOM ids, and script/style includes.
-- `app/static/app.js` owns runtime state, API calls, workflow transitions, chart drawing, manual tuning, import/export, and event binding.
-- `app/static/styles.css` owns the visual system and page layouts.
+- `app/static/app.js` is the JavaScript manifest/legacy tooling path.
+- `app/static/js/` owns runtime state, API calls, workflow transitions, chart drawing, manual tuning, import/export, and event binding, split in execution order.
+- `app/static/styles.css` is the stylesheet manifest. It imports ordered CSS parts from `app/static/styles/`.
+- `app/static/styles/` owns the visual system and page layouts, split in cascade order.
 
 ## Runtime Result State
 
@@ -19,7 +21,18 @@ The current frontend intentionally remains a static HTML/CSS/JS app served by Fa
 
 Do not collapse these into one generic result variable. Manual live evaluation should stay gated by `manual_capability.can_evaluate === true`.
 
+## Product Fit Modes
+
+The main product flow exposes only two modes:
+
+- `fast_fit`: quick baseline fit for preview and data-window checks.
+- `diagnostic_fit`: full diagnostic pipeline that runs robust strategy search, effective n/m profile search, baseline-family comparison, and post-fit diagnostics.
+
+Individual algorithm toggles can exist as internal/debug controls, but they should not be the primary product choice. Backend requests should include `product_fit_mode`, and result payloads should include ranked `candidates` for review.
+
 ## `app.js` Sections
+
+`app/static/app.js` should remain a small manifest comment. Runtime JavaScript lives in `app/static/js/` and is loaded from `index.html` as ordered classic scripts. Keep the numeric filename prefixes and script tags in the same order.
 
 - App state and contract defaults
 - Fit result state and shared DOM helpers
@@ -42,6 +55,8 @@ Do not collapse these into one generic result variable. Manual live evaluation s
 
 ## `styles.css` Sections
 
+`app/static/styles.css` should contain only ordered `@import` statements plus a short manifest comment. Keep the imported files in cascade order:
+
 - Theme tokens and base elements
 - Home and model entry pages
 - Home visual layer and motion
@@ -52,6 +67,21 @@ Do not collapse these into one generic result variable. Manual live evaluation s
 - Workbench results, charts, and diagnostics
 - Records, exports, assistant, and evidence forms
 - Responsive layout breakpoints
+- Imported TXT, Select Data, Run, and early Review refreshes
+- Unified flow, Home mega menu, Run console, Review tabs, and Save dialog passes
+- Later Home, Select Data, TXT, Run, Review, Manual, Save, and Accept passes
+- Shared UI infrastructure and final Accept/Review overrides
+
+## CSS Maintenance Rules
+
+The current visual system was built through several page-level passes. Preserve the rendered UI first, then reduce layering gradually.
+
+- Do not add another broad `UI pass` override block when a page already has a scoped final rule. Edit the final scoped rule instead.
+- Exact duplicate rules may be removed when a later identical rule remains. Prefer deleting the earlier copy so the final cascade stays intact.
+- Repeated selectors with different declarations are not safe to delete mechanically; inspect the cascade and current page rendering first.
+- Avoid new `!important` unless the rule is intentionally overriding a legacy layer that cannot be removed in the same change.
+- For shared controls such as motion tabs, round nav buttons, key action buttons, glass panels, and chart surfaces, update the shared class before adding page-specific overrides.
+- Files `10-18` are cascade-preserving cleanup chunks extracted from the former late override file. Edit the latest relevant chunk first; do not reorder these imports without a visual check.
 
 ## Event Binding Groups
 
@@ -86,7 +116,7 @@ Keep `renderResult()` as the top-level workbench result renderer. Put details in
 - `renderCoreDiagnostics()` delegates initialization, DE fallback, identifiability, boundary hits, and warnings to focused helpers.
 - `renderDeepStrategySummary()` delegates strategy gain summary and n/m profile summary separately.
 - `renderModelTable()` delegates row normalization, recommended baseline labeling, and decision labeling to focused helpers.
-- Product wording for Deep Auto, n/m profile, M-model, and post-fit diagnostics should be changed in these helpers and in `index.html`, not inside backend request code.
+- Product wording for Fast Fit, Diagnostic Fit, n/m profile, M-model, and post-fit diagnostics should be changed in these helpers and in `index.html`, not inside backend request code.
 
 ## Data Picker Helpers
 
@@ -97,9 +127,11 @@ Keep `renderResult()` as the top-level workbench result renderer. Put details in
 ## Editing Rules
 
 - Before changing an HTML id, search `app/static/app.js` for every reference and update all bindings together.
+- Before changing an HTML id, search `app/static/js/` for every reference and update all bindings together.
 - Keep visual-only CSS changes inside the relevant CSS section first. Move shared styling only when two or more sections genuinely need the same rule.
 - Keep API shape assumptions near the request/render code that consumes them, and keep `FitResultPayload` contract changes mirrored in backend tests.
 - Prefer small page-level UI changes over global restyling. The workbench has multiple flows that share buttons, fields, and panels.
+- Keep `tests/test_frontend_static_integrity.py` green after frontend cleanup. It checks duplicate HTML ids, direct JS id references across loaded chunks, static asset paths, script/style cache versions, JS chunk order, CSS brace balance, and exact duplicate CSS rules.
 
 ## Useful Prompt Shape
 

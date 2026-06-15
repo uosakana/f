@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Dark Current Fitting Workbench</title>
-    <link rel="stylesheet" href="/static/styles.css?v=20260525-ui-1" />
+    <link rel="stylesheet" href="/static/styles.css?v=20260615-review-models-05" />
   </head>
   <body>
     <input id="fileInput" class="visually-hidden-file" type="file" accept=".xlsx,.xls,.csv" />
@@ -12,61 +12,339 @@
     <input id="fitpackInput" class="visually-hidden-file" type="file" accept=".fitpack.json" />
 
     <section id="homePage" class="flow-page home-page">
-      <canvas id="homeParticleCanvas" class="home-particle-canvas" aria-hidden="true"></canvas>
+      <div class="home-glow home-glow-teal" aria-hidden="true"></div>
+      <div class="home-glow home-glow-green" aria-hidden="true"></div>
+      <nav class="home-mega-nav" data-home-mega-root aria-label="Workbench information">
+        <div class="home-mega-tabs motion-tabs" role="menubar">
+          <span class="home-mega-trail" aria-hidden="true"></span>
+          <span class="home-mega-indicator" aria-hidden="true"></span>
+          <button class="home-mega-tab" type="button" data-home-mega="workflow" aria-expanded="false">Workflow</button>
+          <button class="home-mega-tab" type="button" data-home-mega="models" aria-expanded="false">Models</button>
+          <button class="home-mega-tab" type="button" data-home-mega="lab" aria-expanded="false">Lab</button>
+        </div>
+        <div id="homeMegaPanel" class="home-mega-panel hidden" data-active-panel="workflow">
+          <section class="home-mega-content workflow-mega-content" data-home-mega-panel="workflow">
+            <div class="home-flow-map" aria-label="Fitting workflow">
+              <div
+                class="home-flow-step"
+                tabindex="0"
+                data-workflow-detail="Load XLSX, TXT, or a fitpack; the file type decides the next surface."
+              >
+                <span>01</span>
+                <strong>Import</strong>
+                <small>XLSX / TXT</small>
+              </div>
+              <div class="home-flow-link" aria-hidden="true"></div>
+              <div
+                class="home-flow-step"
+                tabindex="0"
+                data-workflow-detail="Mark the current column or TXT block, then keep the voltage window tight."
+              >
+                <span>02</span>
+                <strong>Select</strong>
+                <small>Curve window</small>
+              </div>
+              <div class="home-flow-link" aria-hidden="true"></div>
+              <div
+                class="home-flow-step"
+                tabindex="0"
+                data-workflow-detail="Run the M-family search with the current range and compare physical candidates."
+              >
+                <span>03</span>
+                <strong>Fit</strong>
+                <small>M-family</small>
+              </div>
+              <div class="home-flow-link" aria-hidden="true"></div>
+              <div
+                class="home-flow-step"
+                tabindex="0"
+                data-workflow-detail="Inspect candidate cards, regional error, and the curve overlay before accepting."
+              >
+                <span>04</span>
+                <strong>Review</strong>
+                <small>Candidates</small>
+              </div>
+              <div class="home-flow-link" aria-hidden="true"></div>
+              <div
+                class="home-flow-step"
+                tabindex="0"
+                data-workflow-detail="Save a fitpack so the curve, model, parameters, and evidence can be reproduced."
+              >
+                <span>05</span>
+                <strong>Record</strong>
+                <small>Fitpack</small>
+              </div>
+              <p
+                id="homeWorkflowDetail"
+                class="home-workflow-detail"
+                aria-live="polite"
+                data-default-text="Raw data becomes a reviewed fit, then a reusable record. Hover any step to preview what changes on screen."
+              >
+                Raw data becomes a reviewed fit, then a reusable record. Hover any step to preview what changes on screen.
+              </p>
+            </div>
+          </section>
+          <section class="home-mega-content hidden models-mega-content" data-home-mega-panel="models">
+            <div class="home-model-copy">
+              <div
+                id="homeModelDetail"
+                class="home-model-detail-card"
+                aria-live="polite"
+              >
+                <span data-model-detail-role>Model role</span>
+                <strong data-model-detail-title>Hover a model.</strong>
+                <code data-model-detail-formula>J model = transport assumption + residual evidence</code>
+                <p data-model-detail-text>Each candidate is ranked by fit quality and physical plausibility before it becomes a final record.</p>
+              </div>
+            </div>
+            <div class="home-model-cards">
+              <article
+                class="home-model-card"
+                tabindex="0"
+                data-model-role="Baseline"
+                data-model-title="M0 diode + Rs"
+                data-model-formula="J = J0(exp(U/nVt)-1), V = U + JRs"
+                data-model-detail="Single-diode transport with series resistance. Used as the minimum dark-current reference before adding leakage or high-field terms."
+              >
+                <span>M0</span>
+                <strong>Diode + Rs</strong>
+                <small>Baseline</small>
+              </article>
+              <article
+                class="home-model-card"
+                tabindex="0"
+                data-model-role="Equivalent shunt"
+                data-model-title="M1 diode + Rs + Rsh"
+                data-model-formula="M0 + U/Rsh"
+                data-model-detail="Adds a reportable ohmic leakage branch. It is useful when near-zero or reverse-bias residuals follow a mostly linear path."
+              >
+                <span>M1</span>
+                <strong>+ Rsh</strong>
+                <small>Ohmic leakage</small>
+              </article>
+              <article
+                class="home-model-card"
+                tabindex="0"
+                data-model-role="Production full model"
+                data-model-title="M2 non-ohmic leakage"
+                data-model-formula="M1 + k abs(U)^m sign(U)"
+                data-model-detail="Main production model for systematic reverse or high-field curvature. The non-ohmic term is treated as evidence, not a unique mechanism by itself."
+              >
+                <span>M2</span>
+                <strong>Non-ohmic</strong>
+                <small>Production</small>
+              </article>
+              <article
+                class="home-model-card"
+                tabindex="0"
+                data-model-role="Automatic fallback"
+                data-model-title="M3 no-k fallback"
+                data-model-formula="M2 with k -> 0"
+                data-model-detail="Automatic downgrade when the non-ohmic branch is negligible, unstable, or not justified by the selected voltage window."
+              >
+                <span>M3</span>
+                <strong>No-k fallback</strong>
+                <small>Downgrade</small>
+              </article>
+              <article
+                class="home-model-card physical"
+                tabindex="0"
+                data-model-role="M4 physical"
+                data-model-title="M4 clean double diode"
+                data-model-formula="J = Jr + Jd + Johmic"
+                data-model-detail="Physical candidate that separates recombination-like and diffusion-like branches. It should be promoted only when slope structure and residuals support both terms."
+              >
+                <span>M4</span>
+                <strong>Double diode</strong>
+                <small>Physical</small>
+              </article>
+              <article
+                class="home-model-card diagnostic"
+                tabindex="0"
+                data-model-role="Diagnostic only"
+                data-model-title="M5 SCLC / TFL"
+                data-model-formula="J ~ V^l, trap-limited bulk injection"
+                data-model-detail="Screens for space-charge or trap-filled-limit behavior at high field. It remains diagnostic unless thickness, area, and material priors are reliable."
+              >
+                <span>M5</span>
+                <strong>SCLC / TFL</strong>
+                <small>Trap-limited</small>
+              </article>
+              <article
+                class="home-model-card diagnostic"
+                tabindex="0"
+                data-model-role="Diagnostic only"
+                data-model-title="M6 Poole-Frenkel-like"
+                data-model-formula="J ~ E exp(beta sqrt(E)/kT)"
+                data-model-detail="Tests whether high-field leakage resembles field-assisted trap emission. Strong curvature alone is not enough for final assignment."
+              >
+                <span>M6</span>
+                <strong>PF-like</strong>
+                <small>Field-assisted</small>
+              </article>
+              <article
+                class="home-model-card diagnostic"
+                tabindex="0"
+                data-model-role="Diagnostic only"
+                data-model-title="M7 TAT-like"
+                data-model-formula="J ~ E exp(-B/E)"
+                data-model-detail="Screens for trap-assisted tunneling behavior. It needs repeated-device evidence and contact context before it can become more than a diagnostic view."
+              >
+                <span>M7</span>
+                <strong>TAT-like</strong>
+                <small>Tunneling</small>
+              </article>
+              <article
+                class="home-model-card diagnostic"
+                tabindex="0"
+                data-model-role="Metadata-aware"
+                data-model-title="M8 CQD heterointerface"
+                data-model-formula="J = Jinterface(stack, transport priors)"
+                data-model-detail="Metadata-aware diagnostic for CQD heterointerfaces. It is intended for stack-sensitive interpretation, not blind universal fitting."
+              >
+                <span>M8</span>
+                <strong>CQD interface</strong>
+                <small>Diagnostic</small>
+              </article>
+              <article
+                class="home-model-card diagnostic"
+                tabindex="0"
+                data-model-role="Diagnostic only"
+                data-model-title="M9 interface generation / barrier"
+                data-model-formula="J ~ Jgen + Jbarrier"
+                data-model-detail="Represents interface-state generation or contact-barrier signatures. It needs matched light/dark or device-series evidence before promotion."
+              >
+                <span>M9</span>
+                <strong>Interface</strong>
+                <small>Gen / barrier</small>
+              </article>
+            </div>
+          </section>
+          <section class="home-mega-content hidden" data-home-mega-panel="lab">
+            <div>
+              <span class="home-mega-kicker">Lab context</span>
+              <strong>Group and project links.</strong>
+            </div>
+            <div class="home-lab-links">
+              <a href="https://nanophotonics.cc/" target="_blank" rel="noopener noreferrer">
+                <span>Group</span>
+                <strong>Nanophotonics</strong>
+                <small>Group homepage</small>
+              </a>
+              <a href="https://scholar.google.com/citations?hl=zh-CN&user=TUagQGQAAAAJ" target="_blank" rel="noopener noreferrer">
+                <span>Advisor</span>
+                <strong>Google Scholar</strong>
+                <small>Haodong Tang profile</small>
+              </a>
+              <a href="https://github.com/uosakana" target="_blank" rel="noopener noreferrer">
+                <span>GitHub</span>
+                <strong>uosakana</strong>
+                <small>&#12388;&#12414;&#12425;&#12394;&#12356;&#29983;&#27963;</small>
+              </a>
+            </div>
+          </section>
+        </div>
+      </nav>
       <div class="home-layout">
-        <header class="home-header">
-          <span>Dark Current Fitting Workbench</span>
-          <h1>Fit. Review. Export.</h1>
-        </header>
-        <div class="home-demo" aria-hidden="true">
-          <div class="home-demo-plot">
-            <canvas id="homeFitCanvas" class="home-fit-canvas" width="720" height="300"></canvas>
+        <main class="home-hero-copy">
+          <div class="home-copy-main">
+            <h1 class="home-title home-stagger-item" style="--stagger: 0">
+              Fit the curve.
+              <span class="home-title-accent">Trust the record.</span>
+            </h1>
+            <p class="home-subtitle home-stagger-item" style="--stagger: 1">
+              Import JV/I-V data, inspect diagnostic fits, and save a restorable fitting package from one focused workspace.
+            </p>
           </div>
-          <div class="home-demo-stack">
-            <span>MoOx-Ag</span>
-            <span>PbS-EDT</span>
-            <span>PbS-ink</span>
-            <span>ZnO</span>
-            <span>ITO</span>
+          <div id="homeImportRadial" class="home-import-radial home-stagger-item" style="--stagger: 2">
+            <button
+              id="homeImportMenuBtn"
+              class="home-radial-trigger"
+              type="button"
+              aria-controls="homeImportActions"
+              aria-expanded="false"
+              aria-label="Open import menu"
+            >
+              <span class="home-start-label">Get Start</span>
+            </button>
+            <div id="homeImportActions" class="home-radial-actions" aria-label="Import sources">
+              <button
+                id="homeChooseFileBtn"
+                class="home-action-card home-radial-action"
+                style="--rx: -108px; --ry: -64px; --radial-delay: 0ms"
+                type="button"
+                aria-label="Import XLSX or CSV data"
+              >
+                <svg class="home-action-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="4.5" y="5.5" width="15" height="13" rx="2" />
+                  <path d="M4.5 9.5h15" />
+                  <path d="M4.5 13.5h15" />
+                  <path d="M9.5 5.5v13" />
+                  <path d="M14.5 5.5v13" />
+                </svg>
+              </button>
+              <button
+                id="homeTxtImportBtn"
+                class="home-action-card home-radial-action"
+                style="--rx: 0px; --ry: -108px; --radial-delay: 45ms"
+                type="button"
+                aria-label="Import TXT data"
+              >
+                <svg class="home-action-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M7 3.5h7l4 4V20a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 20V5a1.5 1.5 0 0 1 1.5-1.5Z" />
+                  <path d="M14 3.5V8h4" />
+                  <path d="M9 12h5.8" />
+                  <path d="M9 15h7" />
+                  <path d="M9 18h4.2" />
+                </svg>
+              </button>
+              <button
+                id="homeImportFitpackBtn"
+                class="home-action-card home-radial-action secondary-card"
+                style="--rx: 108px; --ry: -64px; --radial-delay: 90ms"
+                type="button"
+                aria-label="Open saved fitpack"
+              >
+                <svg class="home-action-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4.5 8.2 12 4l7.5 4.2-7.5 4.2-7.5-4.2Z" />
+                  <path d="M4.5 8.2v7.9L12 20.5l7.5-4.4V8.2" />
+                  <path d="M12 12.4v8.1" />
+                  <path d="m8.2 6.1 7.5 4.2" />
+                </svg>
+              </button>
+            </div>
           </div>
-        </div>
-        <div class="home-actions-grid">
-          <button id="homeChooseFileBtn" class="home-action-card" type="button">
-            <span class="home-card-icon import-icon" aria-hidden="true"></span>
-            <strong>Import Data</strong>
-          </button>
-          <button id="homeTxtImportBtn" class="home-action-card" type="button">
-            <span class="home-card-icon txt-icon" aria-hidden="true"></span>
-            <strong>TXT Import</strong>
-          </button>
-          <button id="homeImportFitpackBtn" class="home-action-card secondary-card" type="button">
-            <span class="home-card-icon fitpack-icon" aria-hidden="true"></span>
-            <strong>Open Saved Fit</strong>
-          </button>
-        </div>
-        <div id="homeStatus" class="home-status">Ready.</div>
+        </main>
       </div>
     </section>
 
     <section id="txtImportPage" class="flow-page txt-import-page hidden">
       <header class="txt-import-header">
         <div>
-          <span class="data-picker-step">TXT Import</span>
-          <h2>Review Parsed Blocks</h2>
+          <h2>TXT Data</h2>
           <span id="txtImportMeta">No txt file loaded.</span>
         </div>
-        <div class="data-picker-actions">
-          <button id="txtBackHomeBtn" class="secondary" type="button">Back</button>
-          <button id="txtChooseAnotherBtn" class="secondary" type="button">Choose TXT</button>
-          <button id="txtUseSelectedBtn" type="button">Send To Fit</button>
+        <div class="data-picker-actions flow-nav-actions">
+          <button id="txtBackHomeBtn" class="flow-nav-button flow-return-button icon-round" type="button" aria-label="Back">
+            <svg class="data-action-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M15 6l-6 6 6 6" />
+            </svg>
+          </button>
+          <button id="txtHomeBtn" class="flow-nav-button flow-home-button icon-round" type="button" aria-label="Home">
+            <svg class="data-action-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4.5 11.2 12 5l7.5 6.2" />
+              <path d="M6.8 10.1v8.2c0 .9.6 1.5 1.5 1.5h7.4c.9 0 1.5-.6 1.5-1.5v-8.2" />
+              <path d="M10 19.8v-5.4h4v5.4" />
+            </svg>
+          </button>
         </div>
       </header>
       <div class="txt-import-grid">
-        <main class="txt-preview-panel">
+        <main class="txt-preview-panel glass-panel">
           <div class="txt-preview-toolbar">
             <div class="segmented-control" aria-label="Y scale">
-              <button class="active" data-txt-scale="linear" type="button">Linear</button>
-              <button data-txt-scale="log_abs" type="button">Log Abs</button>
+              <button data-txt-scale="linear" type="button">Linear</button>
+              <button class="active" data-txt-scale="log_abs" type="button">Log Abs</button>
               <button data-txt-scale="symlog" type="button">Symlog</button>
             </div>
             <div class="txt-fit-range" aria-label="Fit voltage range">
@@ -74,23 +352,34 @@
               <input id="txtFitVoltageMin" inputmode="decimal" aria-label="Minimum fit voltage" />
               <span>to</span>
               <input id="txtFitVoltageMax" inputmode="decimal" aria-label="Maximum fit voltage" />
-              <button id="txtFitFullRangeBtn" class="secondary" type="button">Full</button>
             </div>
-            <div id="txtPreviewReadout" class="txt-preview-readout">Select one or more blocks.</div>
+            <div class="txt-preview-actions motion-tabs" aria-label="Fit range presets">
+              <button id="txtFitCoreRangeBtn" class="txt-range-preset" type="button">Core</button>
+              <button id="txtFitFullRangeBtn" class="txt-range-preset" type="button">Full</button>
+            </div>
           </div>
           <canvas id="txtPreviewCanvas" width="960" height="620"></canvas>
-          <section class="txt-diagnostics-panel">
-            <h2>Parser Diagnostics</h2>
+          <section class="txt-diagnostics-panel soft-panel">
+            <h2>Import Notes</h2>
             <div id="txtDiagnosticsList" class="txt-diagnostics-list">No diagnostics yet.</div>
           </section>
         </main>
-        <aside class="txt-block-panel">
+        <aside class="txt-block-panel glass-panel">
           <div class="txt-block-panel-head">
             <div>
               <strong>Blocks</strong>
               <span id="txtBlockCount">0 parsed</span>
             </div>
-            <button id="txtClearSelectionBtn" class="secondary" type="button">Clear</button>
+            <div class="txt-block-actions">
+              <button id="txtUseSelectedBtn" class="primary-pill" type="button">Use Block</button>
+              <button id="txtClearSelectionBtn" class="icon-round" type="button">
+                <svg class="data-action-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M7 7l10 10" />
+                  <path d="M17 7 7 17" />
+                </svg>
+                <span>Clear</span>
+              </button>
+            </div>
           </div>
           <div id="txtBlockList" class="txt-block-list">
             <div class="preview-empty">No txt blocks parsed.</div>
@@ -102,34 +391,76 @@
     <section id="modelPage" class="flow-page model-page hidden">
       <div class="model-layout">
         <header class="data-picker-header">
-          <div>
-            <span class="data-picker-step">Model setup</span>
-            <h2>Select Fitting Strategy</h2>
+          <div class="run-check-copy">
+            <h2>Check & Start</h2>
             <span id="modelDataSummary">No data range selected.</span>
+            <div class="run-check-inline" aria-label="Selected data summary">
+              <div>
+                <span>File</span>
+                <strong id="runFileSummary">--</strong>
+              </div>
+              <div>
+                <span>Points</span>
+                <strong id="runPointSummary">--</strong>
+              </div>
+              <div>
+                <span>Voltage</span>
+                <strong id="runVoltageSummary">--</strong>
+              </div>
+            </div>
           </div>
-          <div class="data-picker-actions">
-            <button id="modelBackToDataBtn" class="secondary" type="button">Back To Data</button>
+          <div class="data-picker-actions flow-nav-actions">
+            <button id="modelBackToDataBtn" class="flow-nav-button flow-return-button" type="button" aria-label="Back">
+              <svg class="data-action-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M15 6l-6 6 6 6" />
+              </svg>
+            </button>
+            <button id="modelHomeBtn" class="flow-nav-button flow-home-button" type="button" aria-label="Home">
+              <svg class="data-action-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4.5 11.2 12 5l7.5 6.2" />
+                <path d="M6.8 10.1v8.2c0 .9.6 1.5 1.5 1.5h7.4c.9 0 1.5-.6 1.5-1.5v-8.2" />
+                <path d="M10 19.8v-5.4h4v5.4" />
+              </svg>
+            </button>
           </div>
         </header>
-        <div class="recommended-fit-panel">
-          <div>
-            <span>Recommended path</span>
-            <strong>Run baseline + model diagnostics</strong>
-            <small>Deep Auto searches strategies and n/m; M-model ranks baseline variants; post-fit diagnostics are optional and slower.</small>
+        <section class="run-console-panel">
+          <div class="run-console-copy">
+            <span class="run-console-kicker">Fit launch</span>
+            <div class="run-mode-card" aria-label="Fit mode">
+              <div class="run-mode-tabs motion-tabs" role="tablist" aria-label="Fit mode">
+                <button class="active" type="button" role="tab" aria-selected="true" data-run-mode="fast_fit">Fast</button>
+                <button type="button" role="tab" aria-selected="false" data-run-mode="diagnostic_fit">Super</button>
+              </div>
+              <p id="runModeHint" class="run-mode-hint">Fast mode ranks the baseline family and keeps the run compact.</p>
+            </div>
+            <div class="run-console-actions">
+              <button id="modelRunFitBtn" class="run-fit-hero" type="button">
+                <span data-scramble-text="Start" data-scramble-words="Start,Fitting,Motion,Run Fit">Start</span>
+              </button>
+            </div>
           </div>
-          <button id="modelRunFitBtn" class="run-fit-hero" type="button">
-            <i class="play-icon" aria-hidden="true"></i>
-            <span>Run Fit</span>
-          </button>
-        </div>
-        <details class="advanced-model-panel">
-          <summary>Advanced model controls</summary>
-          <div class="model-options-grid">
+        </section>
+        <div id="runProtocolDialog" class="run-dialog-backdrop hidden" role="dialog" aria-modal="true" aria-label="Fit protocol">
+          <section class="run-dialog-card">
+            <header class="run-dialog-header">
+              <div>
+                <span>Protocol</span>
+                <strong>Fit engine settings</strong>
+              </div>
+              <button id="modelProtocolCloseBtn" class="flow-nav-button flow-return-button" type="button" aria-label="Close protocol">
+                <svg class="data-action-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M7 7l10 10" />
+                  <path d="M17 7 7 17" />
+                </svg>
+              </button>
+            </header>
+            <div class="model-options-grid run-dialog-grid">
             <label class="field">
               <span>Fit mode</span>
               <select id="modelFitMode">
-                <option value="quick_global" selected>Fast Baseline</option>
-                <option value="auto">Deep Auto Strategy Sweep</option>
+                <option value="fast_fit" selected>Fast Fit</option>
+                <option value="diagnostic_fit">Diagnostic Fit</option>
               </select>
             </label>
             <input id="modelScanMToggle" class="hidden" type="checkbox" aria-hidden="true" />
@@ -147,8 +478,13 @@
                 <small>Run slower physical candidates and core-window checks after the baseline result.</small>
               </span>
             </label>
-          </div>
-        </details>
+            </div>
+            <footer class="run-dialog-footer">
+              <span>Settings apply to the next run.</span>
+              <button id="modelProtocolDoneBtn" class="txt-primary-action" type="button">Done</button>
+            </footer>
+          </section>
+        </div>
       </div>
     </section>
 
@@ -156,29 +492,46 @@
       <div class="review-layout">
         <header class="data-picker-header">
           <div>
-            <span class="data-picker-step">Fit review</span>
             <h2>Review The Fitting Result</h2>
             <span id="reviewDataSummary">No result loaded.</span>
           </div>
-          <div class="data-picker-actions">
-            <button id="reviewBackModelBtn" class="secondary" type="button">Back To Model</button>
+          <div class="data-picker-actions flow-nav-actions">
+            <button id="reviewBackModelBtn" class="flow-nav-button flow-return-button" type="button" aria-label="Back">
+              <svg class="data-action-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M15 6l-6 6 6 6" />
+              </svg>
+            </button>
+            <button id="reviewHomeBtn" class="flow-nav-button flow-home-button" type="button" aria-label="Home">
+              <svg class="data-action-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4.5 11.2 12 5l7.5 6.2" />
+                <path d="M6.8 10.1v8.2c0 .9.6 1.5 1.5 1.5h7.4c.9 0 1.5-.6 1.5-1.5v-8.2" />
+                <path d="M10 19.8v-5.4h4v5.4" />
+              </svg>
+            </button>
           </div>
         </header>
         <div class="review-grid">
           <section class="review-chart-panel">
+            <div id="reviewCurrentModel" class="review-current-model">
+              <span>Current model</span>
+              <strong>Run a fit</strong>
+            </div>
             <canvas id="reviewFitCanvas" width="960" height="520"></canvas>
-            <div id="reviewFitLegend" class="legend">
-              <span><i class="swatch measured"></i>Measured</span>
-              <span><i class="swatch fitted"></i>Fitted</span>
-              <span><i class="swatch diode"></i>Diode</span>
-              <span><i class="swatch ohmic"></i>Ohmic</span>
-              <span><i class="swatch nonohmic"></i>Non-ohmic</span>
+            <div class="review-legend-row">
+              <div id="reviewFitLegend" class="legend">
+                <span><i class="swatch measured"></i>Measured</span>
+                <span><i class="swatch fitted"></i>Fitted</span>
+                <span><i class="swatch diode"></i>Diode</span>
+                <span><i class="swatch ohmic"></i>Ohmic</span>
+                <span><i class="swatch nonohmic"></i>Non-ohmic</span>
+              </div>
+              <button id="reviewOverlayToggleBtn" class="review-overlay-toggle" type="button" aria-pressed="false">Overlay</button>
             </div>
             <div class="review-analysis-grid">
               <div class="review-assistant-panel">
                 <div class="review-assistant-head">
                   <strong>Analysis</strong>
-                  <span>Model diagnostics and next-step interpretation.</span>
+                  <span>Deterministic summary from fit diagnostics, region errors, candidate criteria, and ML status metadata.</span>
                 </div>
                 <div id="reviewAssistantList" class="assistant-list">
                   <div class="assistant-item">
@@ -197,14 +550,71 @@
               <div><span>Points</span><strong id="reviewPointsCount">--</strong></div>
               <div><span>n/m</span><strong id="reviewBestM">--</strong></div>
             </div>
-            <div class="review-decision-card">
-              <span>Decision</span>
-              <strong>Accept this fit?</strong>
-              <small>Save a structured record, export a fitpack, or continue manual tuning.</small>
+            <div class="review-side-tabs motion-tabs" role="tablist" aria-label="Review panels">
+              <button class="active" type="button" data-review-panel="candidates">Candidates</button>
+              <button type="button" data-review-panel="context">Context</button>
+              <button type="button" data-review-panel="decision">Decision</button>
             </div>
-            <div class="review-actions">
-              <button id="reviewAcceptFitBtn" type="button">Accept Fit</button>
-              <button id="reviewManualFitBtn" class="secondary" type="button">Manual Fit</button>
+            <div class="review-side-panels">
+              <section class="review-side-panel" data-review-panel-content="candidates">
+                <div class="review-candidates">
+                  <div class="review-candidates-head">
+                    <div>
+                      <span>Top candidates</span>
+                      <small id="reviewCandidateSummary">No candidates yet.</small>
+                    </div>
+                  </div>
+                  <div id="reviewCandidateList" class="review-candidate-list">
+                    <div class="review-candidate-empty">Run Diagnostic Fit to rank candidates.</div>
+                  </div>
+                </div>
+              </section>
+              <section class="review-side-panel hidden" data-review-panel-content="context">
+                <div id="reviewSnapshotCard" class="review-snapshot-card">
+                  <div class="review-snapshot-head">
+                    <span>Run snapshot</span>
+                    <strong id="reviewSnapshotId">--</strong>
+                  </div>
+                  <div id="reviewSnapshotGrid" class="review-snapshot-grid">
+                    <div><span>File</span><strong>--</strong></div>
+                    <div><span>Range</span><strong>--</strong></div>
+                    <div><span>Mode</span><strong>--</strong></div>
+                    <div><span>Candidates</span><strong>--</strong></div>
+                  </div>
+                </div>
+                <div id="reviewMlCard" class="review-ml-card">
+                  <div class="review-ml-head">
+                    <span>ML status</span>
+                    <strong id="reviewMlStatus">--</strong>
+                  </div>
+                  <div id="reviewMlGrid" class="review-ml-grid">
+                    <div><span>Models</span><strong>--</strong></div>
+                    <div><span>Similar</span><strong>--</strong></div>
+                    <div><span>Suggest</span><strong>--</strong></div>
+                    <div><span>Policy</span><strong>--</strong></div>
+                  </div>
+                </div>
+                <div id="reviewModelCard" class="review-model-card">
+                  <div class="review-model-head">
+                    <span>Model comparison</span>
+                    <strong id="reviewModelStatus">--</strong>
+                  </div>
+                  <div id="reviewModelList" class="review-model-list">
+                    <div class="review-model-empty">No model comparison was run.</div>
+                  </div>
+                </div>
+              </section>
+              <section class="review-side-panel hidden" data-review-panel-content="decision">
+                <div class="review-decision-card">
+                  <span>Decision</span>
+                  <strong>Accept this fit?</strong>
+                  <small>Save a structured record, export a fitpack, or continue manual tuning.</small>
+                </div>
+                <div class="review-actions">
+                  <button id="reviewAcceptFitBtn" type="button">Accept Fit</button>
+                  <button id="reviewManualFitBtn" class="secondary" type="button">Manual Fit</button>
+                </div>
+              </section>
             </div>
           </aside>
         </div>
@@ -219,9 +629,19 @@
             <h2>Adjust Parameters</h2>
             <span id="manualSummary">Tune parameters, evaluate, then refit if needed.</span>
           </div>
-          <div class="data-picker-actions">
-            <button id="manualBackReviewBtn" class="secondary" type="button">Back To Review</button>
-            <button id="manualAcceptBtn" type="button">Accept Current Fit</button>
+          <div class="data-picker-actions flow-nav-actions">
+            <button id="manualBackReviewBtn" class="flow-nav-button flow-return-button" type="button" aria-label="Back">
+              <svg class="data-action-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M15 6l-6 6 6 6" />
+              </svg>
+            </button>
+            <button id="manualHomeBtn" class="flow-nav-button flow-home-button" type="button" aria-label="Home">
+              <svg class="data-action-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4.5 11.2 12 5l7.5 6.2" />
+                <path d="M6.8 10.1v8.2c0 .9.6 1.5 1.5 1.5h7.4c.9 0 1.5-.6 1.5-1.5v-8.2" />
+                <path d="M10 19.8v-5.4h4v5.4" />
+              </svg>
+            </button>
           </div>
         </header>
         <div class="manual-grid">
@@ -230,7 +650,10 @@
             <div class="manual-history manual-history-strip">
               <div class="manual-history-header">
                 <span>Adjustment timeline</span>
-                <button id="manualClearHistoryBtn" class="secondary" type="button">Clear</button>
+                <div class="manual-history-actions">
+                  <button id="manualAddCheckpointBtn" class="secondary" type="button" aria-label="Add checkpoint">+</button>
+                  <button id="manualClearHistoryBtn" class="secondary" type="button" aria-label="Clear checkpoints">x</button>
+                </div>
               </div>
               <div id="manualHistoryList" class="manual-history-list">
                 <div class="manual-history-empty">No manual checkpoints yet.</div>
@@ -239,61 +662,78 @@
           </section>
           <aside class="manual-controls">
             <div class="manual-param-grid">
-              <label class="field"><span id="manualLabelJ0">J0</span><input id="manualJ0" inputmode="decimal" /></label>
-              <label class="field"><span id="manualLabelRs">Rs</span><input id="manualRs" inputmode="decimal" /></label>
-              <label class="field"><span id="manualLabelRsh">Rsh</span><input id="manualRsh" inputmode="decimal" /></label>
-              <label class="field"><span id="manualLabelK">k</span><input id="manualK" inputmode="decimal" /></label>
-              <label class="field manual-param-wide"><span>m</span><input id="manualM" inputmode="decimal" /></label>
+              <label class="field"><span id="manualLabelJ0">J0</span><input id="manualJ0" inputmode="decimal" /><small id="manualDeltaJ0" class="manual-param-delta">base</small></label>
+              <label class="field"><span id="manualLabelRs">Rs</span><input id="manualRs" inputmode="decimal" /><small id="manualDeltaRs" class="manual-param-delta">base</small></label>
+              <label class="field"><span id="manualLabelRsh">Rsh</span><input id="manualRsh" inputmode="decimal" /><small id="manualDeltaRsh" class="manual-param-delta">base</small></label>
+              <label class="field"><span id="manualLabelK">k</span><input id="manualK" inputmode="decimal" /><small id="manualDeltaK" class="manual-param-delta">base</small></label>
+              <label class="field manual-param-wide"><span>m</span><input id="manualM" inputmode="decimal" /><small id="manualDeltaM" class="manual-param-delta">base</small></label>
             </div>
             <div class="manual-live-status" id="manualLiveStatus">Wheel or type to update the fit automatically.</div>
+            <div class="manual-bottom-actions">
+              <button id="manualAcceptBtn" type="button">Accept</button>
+            </div>
           </aside>
         </div>
       </div>
     </section>
 
     <section id="savePage" class="flow-page save-page hidden">
-      <div class="save-glass"></div>
+      <div id="saveGlass" class="save-glass"></div>
       <div class="save-modal" role="dialog" aria-modal="true" aria-label="Export accepted fit">
         <header class="save-modal-header">
-          <div>
-            <span class="data-picker-step">Accepted fit</span>
-            <h2>Training Record</h2>
+          <div class="save-title-slot">
+            <h2 class="save-title-hidden">Accepted Fit</h2>
           </div>
-          <button id="saveBackReviewBtn" class="secondary" type="button">Close</button>
+          <div class="data-picker-actions flow-nav-actions">
+            <button id="saveBackReviewBtn" class="flow-nav-button flow-return-button" type="button" aria-label="Back">
+              <svg class="data-action-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M15 6l-6 6 6 6" />
+              </svg>
+            </button>
+            <button id="saveHomeBtn" class="flow-nav-button flow-home-button" type="button" aria-label="Home">
+              <svg class="data-action-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4.5 11.2 12 5l7.5 6.2" />
+                <path d="M6.8 10.1v8.2c0 .9.6 1.5 1.5 1.5h7.4c.9 0 1.5-.6 1.5-1.5v-8.2" />
+                <path d="M10 19.8v-5.4h4v5.4" />
+              </svg>
+            </button>
+          </div>
         </header>
         <div class="save-modal-body">
           <section class="device-card">
+            <div class="device-card-head">
+              <div class="device-orientation-tabs motion-tabs" role="tablist" aria-label="Device orientation">
+                <button class="active" type="button" role="tab" aria-selected="true" data-device-orientation="normal">Normal</button>
+                <button type="button" role="tab" aria-selected="false" data-device-orientation="reverse">Reverse</button>
+              </div>
+            </div>
             <div id="deviceStack" class="device-stack" aria-label="Editable device stack">
               <div class="device-layer">Loading stack...</div>
             </div>
             <div class="device-caption">
-              <strong>Editable device stack</strong>
-              <span>Click a layer to edit material details. Hover between layers to add a modifier.</span>
+              <strong>Device structure</strong>
+              <span>Review the stack before saving.</span>
             </div>
-            <label class="field aging-field">
-              <span>Aging / test days</span>
-              <input id="saveAgingDays" value="0" inputmode="numeric" />
+            <label class="field structure-check-field">
+              <input id="saveDeviceChecked" type="checkbox" />
+              <span>Structure checked</span>
             </label>
-            <div class="device-caption compact-device-caption">
-              <span>Use mouse wheel on aging days for calendar-day increments.</span>
-            </div>
           </section>
           <section class="save-form-grid">
             <div class="save-form-module">
-              <strong>Record</strong>
-              <label class="field"><span>Fit name</span><input id="saveSampleId" placeholder="Sample or curve name" /></label>
-              <label class="field"><span>Batch</span><input id="saveBatch" placeholder="Recipe or group" /></label>
-            </div>
-            <div class="save-form-module">
-              <strong>Fit label</strong>
-              <div class="system-quality-card">
-                <span>System quality</span>
-                <strong id="saveSystemQuality">--</strong>
-                <small id="saveSystemQualityDetail">Run a fit first.</small>
-              </div>
               <label class="field">
-                <span>Final label</span>
-                <select id="saveQuality">
+                <span>Member name</span>
+                <input id="saveMemberName" autocomplete="off" required />
+              </label>
+              <label class="field aging-field">
+                <span>Aging / test days</span>
+                <input id="saveAgingDays" value="0" inputmode="numeric" />
+              </label>
+              <label class="field save-legacy-field"><span>Fit name</span><input id="saveSampleId" placeholder="Sample or curve name" /></label>
+              <label class="field save-legacy-field"><span>Batch</span><input id="saveBatch" placeholder="Recipe or group" /></label>
+              <label class="field">
+                <span>Label</span>
+                <select id="saveQuality" required>
                   <option value="acceptable">Acceptable</option>
                   <option value="good">Good</option>
                   <option value="poor">Poor</option>
@@ -301,14 +741,36 @@
                 </select>
               </label>
               <label class="field">
-                <span>Interpretation</span>
-                <select id="saveHypothesis">
-                  <option value="none">None</option>
-                  <option value="leakage_reduced">Leakage reduced</option>
-                  <option value="leakage_increased">Leakage increased</option>
-                  <option value="recombination_changed">Recombination changed</option>
-                  <option value="series_resistance_changed">Series resistance changed</option>
-                  <option value="interface_passivation">Interface passivation</option>
+                <span>Self label</span>
+                <input id="saveHypothesis" list="saveHypothesisOptions" value="None" placeholder="None / leakage reduced / other" required />
+                <datalist id="saveHypothesisOptions">
+                  <option value="None"></option>
+                  <option value="Leakage reduced"></option>
+                  <option value="Leakage increased"></option>
+                  <option value="Recombination changed"></option>
+                  <option value="Series resistance changed"></option>
+                  <option value="Interface passivation"></option>
+                  <option value="Other"></option>
+                </datalist>
+              </label>
+              <label class="field">
+                <span>Leakage situation</span>
+                <select id="saveLeakageSituation" required>
+                  <option value="normal">Normal</option>
+                  <option value="slight_leakage">Slight leakage</option>
+                  <option value="obvious_leakage">Obvious leakage</option>
+                  <option value="reverse_leakage">Reverse leakage</option>
+                  <option value="uncertain">Uncertain</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Model note</span>
+                <select id="saveModelSituation">
+                  <option value="current_model_ok">Current model OK</option>
+                  <option value="model_updated">Model updated</option>
+                  <option value="physical_candidate">Physical candidate</option>
+                  <option value="diagnostic_candidate">Diagnostic candidate</option>
+                  <option value="needs_model_review">Needs model review</option>
                   <option value="other">Other</option>
                 </select>
               </label>
@@ -328,25 +790,17 @@
         <footer class="save-modal-footer">
           <div id="savePageStatus" class="meta compact-meta">No record saved.</div>
           <div class="record-actions">
-            <details class="export-menu">
-              <summary>Export</summary>
-              <div class="export-menu-list">
-                <button id="saveComponentsXlsxBtn" class="secondary" type="button">Components XLSX</button>
-                <button id="saveComponentsCsvBtn" class="secondary" type="button">Components CSV</button>
-                <button id="saveFitpackBtn" class="secondary" type="button">Fitpack</button>
-              </div>
-            </details>
-            <label class="toggle-row fitpack-export-toggle">
-              <input id="saveExportFitpackToggle" type="checkbox" />
-              <span>Also export fitpack for reopening/manual continuation</span>
-            </label>
-            <button id="saveAcceptedRecordBtn" type="button">Save Training Record</button>
+            <div class="save-output-note">
+              <strong>Default output</strong>
+              <span>XLSX and replay pack are generated after the record is complete.</span>
+            </div>
+            <button id="saveAcceptedRecordBtn" type="button">Save + Export</button>
           </div>
         </footer>
         <div id="saveSuccessOverlay" class="save-success hidden" aria-live="polite">
           <div class="save-success-mark"></div>
-          <strong>Saved</strong>
-          <span>Training record is ready.</span>
+          <strong>Saved + exported</strong>
+          <span>XLSX and replay pack are ready.</span>
         </div>
       </div>
     </section>
@@ -412,11 +866,11 @@
               <div id="generatedVoltageGroup" class="three-cols">
                 <label class="field compact-field">
                   <span>Start</span>
-                  <input id="voltageStart" type="number" step="0.01" value="-1" />
+                  <input id="voltageStart" type="number" step="0.01" value="-0.5" />
                 </label>
                 <label class="field compact-field">
                   <span>End auto</span>
-                  <input id="voltageEnd" type="number" step="0.01" value="1" readonly />
+                  <input id="voltageEnd" type="number" step="0.01" value="0.3" readonly />
                 </label>
                 <label class="field compact-field">
                   <span>Step</span>
@@ -446,16 +900,29 @@
         <section class="panel">
           <h2>Fit</h2>
           <div class="fit-summary">
-            <strong>Run Fit keeps search, baseline selection, and post-fit diagnostics separate.</strong>
-            <span>Deep Auto searches strategies and bounded n/m; M-model selection ranks M0-M3/M4; post-fit diagnostics are optional and slower.</span>
+            <strong>Choose speed or diagnostic depth.</strong>
+            <span>Fast Fit runs a quick baseline. Diagnostic Fit ranks robust, n/m, baseline-family, and post-fit candidates.</span>
           </div>
           <details id="advancedFitPanel" class="advanced-panel">
-            <summary>Advanced Fit Options</summary>
+            <summary>Diagnostic internals</summary>
             <label class="field">
               <span>Fit mode</span>
               <select id="fitMode">
-                <option value="quick_global" selected>Fast Baseline</option>
-                <option value="auto">Deep Auto Strategy Sweep</option>
+                <option value="fast_fit" selected>Fast Fit</option>
+                <option value="diagnostic_fit">Diagnostic Fit</option>
+              </select>
+            </label>
+            <label class="toggle-row">
+              <input id="mlAssistToggle" type="checkbox" />
+              <span>Enable ML fit assist</span>
+            </label>
+            <label class="field">
+              <span>ML assist mode</span>
+              <select id="mlAssistMode">
+                <option value="advisory" selected>Advisory only</option>
+                <option value="auto_fit_mode">Auto fit mode</option>
+                <option value="efficiency">Efficiency</option>
+                <option value="quality">Quality</option>
               </select>
             </label>
             <div class="task-list">
@@ -605,9 +1072,9 @@
 
             <section id="deepStrategySummary" class="deep-summary hidden" aria-live="polite">
               <div>
-                <span>Deep Auto</span>
+                <span>Diagnostic search</span>
                 <strong id="deepSummaryTitle">Not run</strong>
-                <small id="deepSummaryDetail">Choose Deep Auto Strategy Sweep to compare strategies.</small>
+                <small id="deepSummaryDetail">Run Diagnostic Fit to compare strategies.</small>
               </div>
               <div>
                 <span>Selected</span>
@@ -871,45 +1338,104 @@
     </div>
     <div id="loadingOverlay" class="loading-overlay hidden" aria-live="polite">
       <div class="loading-card">
-        <div class="spinner" aria-hidden="true"></div>
-        <strong id="loadingTitle">Running fit...</strong>
+        <strong id="loadingTitle" class="loading-fill-text" data-loading-text="Running fit...">Running fit...</strong>
         <span id="loadingHint">The plot will update after the current fitting task finishes.</span>
       </div>
     </div>
     <div id="dataPickerOverlay" class="data-picker-overlay hidden" aria-live="polite">
-      <section class="data-picker-dialog" aria-label="Data selector">
+      <section class="data-picker-dialog glass-panel" aria-label="Data selector">
         <header class="data-picker-header">
           <div>
-            <span class="data-picker-step">Data import</span>
-            <h2>Select Current Series</h2>
+            <h2>Select Data</h2>
             <span id="dataPickerMeta">No file loaded.</span>
           </div>
-          <div class="data-picker-actions">
-            <button id="dataPickerCloseBtn" class="secondary" type="button">Back Home</button>
-            <button id="applyDataSelectionBtn" type="button">Use Selection</button>
+          <div class="data-picker-actions flow-nav-actions">
+            <button id="dataPickerCloseBtn" class="flow-nav-button flow-return-button icon-round" type="button" aria-label="Back">
+              <svg class="data-action-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M15 6l-6 6 6 6" />
+              </svg>
+            </button>
+            <button id="dataPickerHomeBtn" class="flow-nav-button flow-home-button icon-round" type="button" aria-label="Home">
+              <svg class="data-action-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4.5 11.2 12 5l7.5 6.2" />
+                <path d="M6.8 10.1v8.2c0 .9.6 1.5 1.5 1.5h7.4c.9 0 1.5-.6 1.5-1.5v-8.2" />
+                <path d="M10 19.8v-5.4h4v5.4" />
+              </svg>
+            </button>
           </div>
         </header>
-        <div class="data-picker-toolbar">
-          <div class="selection-readout">
-            <span>Current selection</span>
-            <strong id="dataPickerSelectionText">Click and drag a current column range.</strong>
-          </div>
-          <label class="field compact-field">
-            <span>Voltage start</span>
-            <input id="pickerVoltageStart" type="number" step="0.01" value="-1" />
-          </label>
-          <label class="field compact-field">
-            <span>Voltage step</span>
-            <input id="pickerVoltageStep" type="number" step="0.01" value="0.01" />
-          </label>
-          <button id="clearDataSelectionBtn" class="secondary" type="button">Clear</button>
-        </div>
-        <div id="dataGrid" class="data-grid-shell">
-          <div class="preview-empty">No workbook grid loaded.</div>
-        </div>
+        <main class="data-picker-workbench">
+          <section class="data-grid-panel glass-panel" aria-label="Workbook grid">
+            <div class="data-grid-panel-head">
+              <div>
+                <strong>Workbook</strong>
+              </div>
+            </div>
+            <div id="dataGrid" class="data-grid-shell">
+              <div class="preview-empty">No workbook grid loaded.</div>
+            </div>
+          </section>
+          <aside class="data-selection-panel" aria-label="Selection controls">
+            <div class="selection-readout soft-panel">
+              <span>Current selection</span>
+              <strong id="dataPickerSelectionText">Click a start cell, then click an end cell in the same column.</strong>
+            </div>
+            <div class="data-picker-toolbar">
+              <div class="data-voltage-row">
+                <label class="field compact-field soft-panel">
+                  <span>Voltage start</span>
+                  <input id="pickerVoltageStart" type="number" step="0.01" value="-0.5" />
+                </label>
+                <label class="field compact-field soft-panel">
+                  <span>Voltage step</span>
+                  <input id="pickerVoltageStep" type="number" step="0.01" value="0.01" />
+                </label>
+              </div>
+              <div class="data-picker-tool-row">
+                <div class="data-range-tabs motion-tabs" role="tablist" aria-label="Generated voltage preset">
+                  <button id="dataCoreRangeBtn" class="active" role="tab" aria-selected="true" type="button">Core</button>
+                  <button id="dataFullRangeBtn" role="tab" aria-selected="false" type="button">Full</button>
+                </div>
+                <button id="clearDataSelectionBtn" class="icon-round" type="button">
+                  <svg class="data-action-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M7 7l10 10" />
+                    <path d="M17 7 7 17" />
+                  </svg>
+                  <span>Clear</span>
+                </button>
+              </div>
+            </div>
+            <section class="data-mini-preview-card chart-surface" aria-label="Selection preview">
+              <div class="data-mini-preview-head">
+                <span>Preview curve</span>
+                <small id="dataPickerPreviewMeta">Select a current range.</small>
+              </div>
+              <canvas id="dataPickerPreviewCanvas" width="360" height="180"></canvas>
+              <button id="applyDataSelectionBtn" class="primary-pill" type="button">Use Selection</button>
+            </section>
+          </aside>
+        </main>
       </section>
     </div>
     <div id="chartTooltip" class="chart-tooltip hidden"></div>
-    <script src="/static/app.js?v=20260525-ui-1"></script>
+    <script src="/static/app.js?v=20260615-review-models-05"></script>
+    <script src="/static/js/01-state-contract.js?v=20260615-review-models-05"></script>
+    <script src="/static/js/02-result-state.js?v=20260615-review-models-05"></script>
+    <script src="/static/js/03-param-controls.js?v=20260615-review-models-05"></script>
+    <script src="/static/js/04-dom-contract.js?v=20260615-review-models-05"></script>
+    <script src="/static/js/05-home-effects.js?v=20260615-review-models-05"></script>
+    <script src="/static/js/06-format-navigation.js?v=20260615-review-models-05"></script>
+    <script src="/static/js/07-params-manual-capability.js?v=20260615-review-models-05"></script>
+    <script src="/static/js/08-backend-requests.js?v=20260615-review-models-05"></script>
+    <script src="/static/js/09-fit-series-record-payload.js?v=20260615-review-models-05"></script>
+    <script src="/static/js/10-records-exports-fitpack.js?v=20260615-review-models-05"></script>
+    <script src="/static/js/11-txt-import.js?v=20260615-review-models-05"></script>
+    <script src="/static/js/12-data-picker.js?v=20260615-review-models-05"></script>
+    <script src="/static/js/13-fit-execution.js?v=20260615-review-models-05"></script>
+    <script src="/static/js/14-result-rendering.js?v=20260615-review-models-05"></script>
+    <script src="/static/js/15-save-device.js?v=20260615-review-models-05"></script>
+    <script src="/static/js/16-diagnostics-assistant.js?v=20260615-review-models-05"></script>
+    <script src="/static/js/17-charts-redraw.js?v=20260615-review-models-05"></script>
+    <script src="/static/js/18-events-bootstrap.js?v=20260615-review-models-05"></script>
   </body>
 </html>
