@@ -24,6 +24,16 @@ On Windows, you can also double-click:
 start_workbench.bat
 ```
 
+To create a Windows preview package for another PC, run this on the build
+computer:
+
+```text
+build_preview_package.bat
+```
+
+It creates `dist/DarkCurrentWorkbenchPreview.zip`. The recipient only needs to
+extract the zip and double-click `Start Preview.bat`.
+
 Or start FastAPI directly:
 
 ```powershell

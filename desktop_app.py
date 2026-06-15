@@ -44,7 +44,8 @@ def main() -> None:
     port = find_port()
     url = f"http://127.0.0.1:{port}/"
     print(f"Starting Dark Current Fitting Workbench at {url}", flush=True)
-    threading.Thread(target=open_browser, args=(url,), daemon=True).start()
+    if os.environ.get("DARK_CURRENT_NO_BROWSER", "").strip().lower() not in {"1", "true", "yes"}:
+        threading.Thread(target=open_browser, args=(url,), daemon=True).start()
     uvicorn.run(app, host="127.0.0.1", port=port, reload=False)
 
 
