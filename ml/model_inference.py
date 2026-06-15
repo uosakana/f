@@ -1,54 +1,10 @@
 from __future__ import annotations
 
-import pickle
-import re
 from pathlib import Path
 from typing import Any
 
-from ml.baseline_training import DEFAULT_MODEL_DIR, TASK_DEFS
+from ml.model_registry import DEFAULT_MODEL_DIR, latest_models_by_task, list_local_models, load_model_artifact
 from ml.record_features import flatten_record
-
-
-MODEL_NAME_RE = re.compile(r"^(?P<task>[a-z_]+)_random_forest_(?P<timestamp>\d{8}_\d{6})\.pkl$")
-
-
-def _model_info(path: Path) -> dict[str, Any] | None:
-    match = MODEL_NAME_RE.match(path.name)
-    if not match:
-        return None
-    task = match.group("task")
-    if task not in TASK_DEFS:
-        return None
-    metrics = path.with_name(f"{path.stem}_metrics.json")
-    return {
-        "task": task,
-        "path": str(path),
-        "metrics_path": str(metrics) if metrics.exists() else None,
-        "timestamp": match.group("timestamp"),
-        "modified_at": path.stat().st_mtime,
-    }
-
-
-def list_local_models(model_dir: str | Path = DEFAULT_MODEL_DIR) -> list[dict[str, Any]]:
-    directory = Path(model_dir)
-    if not directory.exists():
-        return []
-    models = []
-    for path in directory.glob("*_random_forest_*.pkl"):
-        info = _model_info(path)
-        if info is not None:
-            models.append(info)
-    return sorted(models, key=lambda item: (item["task"], item["timestamp"]), reverse=True)
-
-
-def latest_models_by_task(model_dir: str | Path = DEFAULT_MODEL_DIR) -> dict[str, dict[str, Any]]:
-    latest: dict[str, dict[str, Any]] = {}
-    for info in list_local_models(model_dir):
-        task = info["task"]
-        current = latest.get(task)
-        if current is None or info["timestamp"] > current["timestamp"]:
-            latest[task] = info
-    return latest
 
 
 def _record_for_inference(payload: dict[str, Any]) -> dict[str, Any]:
@@ -64,18 +20,10 @@ def _record_for_inference(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _load_artifact(path: str | Path) -> dict[str, Any]:
-    with Path(path).open("rb") as handle:
-        artifact = pickle.load(handle)
-    if not isinstance(artifact, dict) or "pipeline" not in artifact:
-        raise ValueError(f"Model artifact is not valid: {path}")
-    return artifact
-
-
 def _predict_one(row: dict[str, Any], info: dict[str, Any]) -> dict[str, Any]:
     import pandas as pd
 
-    artifact = _load_artifact(info["path"])
+    artifact = load_model_artifact(info["path"])
     features = list(artifact.get("numeric_features") or []) + list(artifact.get("categorical_features") or [])
     frame = pd.DataFrame([{feature: row.get(feature) for feature in features}], columns=features)
     pipeline = artifact["pipeline"]
@@ -108,15 +56,14 @@ def predict_with_local_models(
     model_dir: str | Path = DEFAULT_MODEL_DIR,
     *,
     tasks: list[str] | None = None,
+    phase: str | None = None,
 ) -> dict[str, Any]:
-    latest = latest_models_by_task(model_dir)
-    if tasks is not None:
-        latest = {task: info for task, info in latest.items() if task in set(tasks)}
+    latest = latest_models_by_task(model_dir, phase=phase, tasks=tasks)
     if not latest:
         return {
             "ok": True,
             "status": "no_models",
-            "message": "No local ML model artifacts were found in app_data/models.",
+            "message": "No matching local ML model artifacts were found in app_data/models.",
             "models": [],
             "predictions": {},
         }
@@ -137,6 +84,7 @@ def predict_with_local_models(
         "ok": True,
         "status": status,
         "message": f"Loaded {len(predictions)} local ML model(s).",
+        "phase": phase,
         "models": list(latest.values()),
         "predictions": predictions,
         "errors": errors,

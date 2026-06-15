@@ -2,89 +2,12 @@ from __future__ import annotations
 
 import json
 import pickle
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from ml.dataset_builder import FEATURE_COLUMNS
-
-
-ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_MODEL_DIR = ROOT / "app_data" / "models"
-
-CURVE_FEATURES = (
-    "curve_points",
-    "voltage_min",
-    "voltage_max",
-    "voltage_span",
-    "current_abs_min",
-    "current_abs_max",
-    "current_abs_log_span",
-    "reverse_points",
-    "forward_points",
-    "current_sign_changes",
-    "reverse_log_slope",
-    "forward_log_slope",
-)
-
-POST_FIT_FEATURES = tuple(name for name in FEATURE_COLUMNS if name not in CURVE_FEATURES)
-
-CONTEXT_FEATURES = (
-    "sample_role",
-    "external_evidence",
-)
-
-POST_FIT_CATEGORICAL = (
-    "fit_strategy",
-    "scan_m",
-    "compare_models",
-    "worst_region",
-    "best_model_name",
-    "top_advice_level",
-    "top_advice_title",
-)
-
-
-@dataclass(frozen=True)
-class TaskDefinition:
-    name: str
-    target: str
-    numeric_features: tuple[str, ...]
-    categorical_features: tuple[str, ...]
-    description: str
-
-
-TASK_DEFS: dict[str, TaskDefinition] = {
-    "strategy": TaskDefinition(
-        name="strategy",
-        target="fit_strategy",
-        numeric_features=CURVE_FEATURES,
-        categorical_features=CONTEXT_FEATURES,
-        description="Predict which fit strategy is likely to be useful from curve shape and sample context.",
-    ),
-    "quality": TaskDefinition(
-        name="quality",
-        target="quality",
-        numeric_features=CURVE_FEATURES + POST_FIT_FEATURES,
-        categorical_features=CONTEXT_FEATURES + POST_FIT_CATEGORICAL,
-        description="Predict fit quality/risk after a fit has been evaluated.",
-    ),
-    "scan_m": TaskDefinition(
-        name="scan_m",
-        target="scan_m",
-        numeric_features=CURVE_FEATURES,
-        categorical_features=CONTEXT_FEATURES,
-        description="Predict whether m scanning is likely to be useful from curve shape and sample context.",
-    ),
-    "hypothesis": TaskDefinition(
-        name="hypothesis",
-        target="hypothesis",
-        numeric_features=CURVE_FEATURES + POST_FIT_FEATURES,
-        categorical_features=CONTEXT_FEATURES + POST_FIT_CATEGORICAL,
-        description="Assist hypothesis selection from curve diagnostics and sample context.",
-    ),
-}
+from ml.model_registry import DEFAULT_MODEL_DIR
+from ml.training_tasks import TASK_DEFS
 
 
 def _available_columns(columns: tuple[str, ...], frame) -> list[str]:

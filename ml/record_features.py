@@ -8,6 +8,8 @@ from typing import Any
 
 import numpy as np
 
+from ml.record_schema import summarize_candidate_context, summarize_selected_result
+
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_RECORD_DIR = ROOT / "app_data" / "records"
@@ -128,6 +130,18 @@ def flatten_record(record: dict[str, Any]) -> dict[str, Any]:
     fit_delta = record.get("fit_delta", {}) or {}
     settings = record.get("analysis_settings", {}) or {}
     weights = settings.get("region_weights", {}) or {}
+    selected = record.get("selected_result") or summarize_selected_result(result)
+    candidate_context = record.get("candidate_context") or summarize_candidate_context(result)
+    top_candidate = candidate_context.get("top_candidate", {}) or {}
+    run_snapshot = record.get("run_snapshot") or result.get("run_snapshot") or {}
+    snapshot_data = run_snapshot.get("data", {}) if isinstance(run_snapshot.get("data"), dict) else {}
+    snapshot_voltage = snapshot_data.get("voltage", {}) if isinstance(snapshot_data.get("voltage"), dict) else {}
+    snapshot_analysis = run_snapshot.get("analysis", {}) if isinstance(run_snapshot.get("analysis"), dict) else {}
+    snapshot_settings = snapshot_analysis.get("settings", {}) if isinstance(snapshot_analysis.get("settings"), dict) else {}
+    snapshot_counts = snapshot_analysis.get("candidate_counts", {}) if isinstance(snapshot_analysis.get("candidate_counts"), dict) else {}
+    snapshot_model = snapshot_analysis.get("current_model", {}) if isinstance(snapshot_analysis.get("current_model"), dict) else {}
+    snapshot_engine = run_snapshot.get("engine", {}) if isinstance(run_snapshot.get("engine"), dict) else {}
+    ml_assist = record.get("ml_assist", {}) or {}
     region = diagnostics.get("region_stats", {}) or {}
     component = diagnostics.get("component_percent", {}) or {}
     m_scan = _get(record, "result.m_scan", []) or []
@@ -188,13 +202,62 @@ def flatten_record(record: dict[str, Any]) -> dict[str, Any]:
         "main_issue": labels.get("main_issue"),
         "next_actions": "|".join(labels.get("next_actions") or []),
         "label_notes": labels.get("notes"),
+        "product_fit_mode": settings.get("product_fit_mode") or result.get("product_fit_mode") or "legacy",
         "fit_strategy": settings.get("fit_strategy") or diagnostics.get("strategy"),
+        "sweep_strategies": bool(settings.get("sweep_strategies", False)),
         "scan_m": bool(settings.get("scan_m", False)),
+        "scan_n": bool(settings.get("scan_n", False)),
         "compare_models": bool(settings.get("compare_models", False)),
+        "post_fit_models": bool(settings.get("post_fit_models", False)),
+        "ml_assist_enabled": bool(settings.get("ml_assist_enabled", False) or ml_assist.get("enabled", False)),
+        "ml_assist_mode": settings.get("ml_assist_mode") or ml_assist.get("mode"),
+        "ml_assist_status": ml_assist.get("status"),
+        "ml_assist_suggested_product_fit_mode": ml_assist.get("suggested_product_fit_mode"),
+        "ml_assist_applied_product_fit_mode": ml_assist.get("applied_product_fit_mode"),
+        "ml_assist_model_status": ml_assist.get("model_status"),
+        "ml_assist_model_prediction_count": _as_float(ml_assist.get("model_prediction_count"), 0.0),
+        "ml_assist_similar_record_count": _as_float(ml_assist.get("similar_record_count"), 0.0),
+        "run_snapshot_id": run_snapshot.get("snapshot_id"),
+        "run_file_name": snapshot_data.get("file_name"),
+        "run_source_mode": snapshot_data.get("source_mode"),
+        "run_points": _as_float(snapshot_data.get("points")),
+        "run_voltage_min": _as_float(snapshot_voltage.get("min")),
+        "run_voltage_max": _as_float(snapshot_voltage.get("max")),
+        "run_voltage_span": _as_float(snapshot_voltage.get("span")),
+        "run_product_fit_mode": snapshot_settings.get("product_fit_mode"),
+        "run_ranked_candidate_count": _as_float(snapshot_counts.get("ranked"), 0.0),
+        "run_strategy_candidate_count": _as_float(snapshot_counts.get("strategy"), 0.0),
+        "run_nm_profile_candidate_count": _as_float(snapshot_counts.get("nm_profile"), 0.0),
+        "run_m_model_candidate_count": _as_float(snapshot_counts.get("m_models"), 0.0),
+        "run_post_fit_candidate_count": _as_float(snapshot_counts.get("post_fit"), 0.0),
+        "run_current_model_source": snapshot_model.get("source"),
+        "run_current_model_label": snapshot_model.get("label"),
+        "run_random_seed": _as_float(snapshot_engine.get("random_seed")),
+        "m_values": settings.get("m_values"),
+        "n_values": settings.get("n_values"),
         "reverse_weight": _as_float(weights.get("reverse")),
         "near_zero_weight": _as_float(weights.get("near_zero")),
         "forward_weight": _as_float(weights.get("forward")),
         "high_forward_weight": _as_float(weights.get("high_forward")),
+        "selected_display_mode": selected.get("display_mode") or result.get("display_mode") or "fit",
+        "selected_result_source": selected.get("source")
+        or _get(record, "result.candidate_selection.source")
+        or _get(record, "result.model_context.display_fit_source")
+        or diagnostics.get("display_fit_source"),
+        "selected_result_label": selected.get("label") or _get(record, "result.candidate_selection.label"),
+        "selected_candidate_index": _as_float(selected.get("candidate_index")),
+        "selected_candidate_rank": _as_float(selected.get("candidate_rank")),
+        "selected_series_point_count": _as_float(selected.get("series_point_count")),
+        "candidate_count": _as_float(candidate_context.get("candidate_count"), 0.0),
+        "candidate_renderable_count": _as_float(candidate_context.get("renderable_count"), 0.0),
+        "candidate_diagnostic_only_count": _as_float(candidate_context.get("diagnostic_only_count"), 0.0),
+        "candidate_promotable_count": _as_float(candidate_context.get("promotable_count"), 0.0),
+        "primary_candidate_rank": _as_float(candidate_context.get("primary_rank")),
+        "top_candidate_source": top_candidate.get("source"),
+        "top_candidate_label": top_candidate.get("label"),
+        "top_candidate_rank": _as_float(top_candidate.get("rank")),
+        "top_candidate_mean_error": _as_float(top_candidate.get("mean")),
+        "top_candidate_max_error": _as_float(top_candidate.get("max")),
         "m": _as_float(fit.get("m")),
         "n": _as_float(fit.get("n")),
         "evaluator_kind": _get(record, "result.evaluator_kind"),
@@ -261,7 +324,9 @@ def list_record_summaries(record_dir: str | Path = DEFAULT_RECORD_DIR) -> list[d
                 "sample_id": row.get("sample_id"),
                 "sample_role": row.get("sample_role"),
                 "comparison_group": row.get("comparison_group"),
+                "product_fit_mode": row.get("product_fit_mode"),
                 "fit_strategy": row.get("fit_strategy"),
+                "selected_result_source": row.get("selected_result_source"),
                 "m": row.get("m"),
                 "mean_error": row.get("mean_error"),
                 "max_error": row.get("max_error"),

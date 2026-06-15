@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 RECORD_TYPE = "fit_label"
 COMPONENT_SERIES_KEYS = (
     "voltage",
@@ -78,6 +78,7 @@ NEXT_ACTION_VALUES = (
 )
 SAMPLE_ROLE_VALUES = ("unknown", "reference", "control", "treatment", "target")
 FIT_STRATEGY_VALUES = ("auto", "quick_global", "robust_global", "weighted_regions", "staged_physical", "continuation_fit")
+PRODUCT_FIT_MODE_VALUES = ("legacy", "fast_fit", "diagnostic_fit")
 
 
 def _clean_text(value: Any, *, max_len: int = 500) -> str:
@@ -110,6 +111,16 @@ def _number(value: Any, default: float | None = None) -> float | None:
     return number
 
 
+def _finite_number(value: Any, default: float | None = None) -> float | None:
+    number = _number(value, default)
+    return number if number is not None and math.isfinite(number) else default
+
+
+def _int_number(value: Any, default: int = 0) -> int:
+    number = _finite_number(value)
+    return int(number) if number is not None else default
+
+
 def _get_nested(mapping: dict[str, Any], path: tuple[str, ...]) -> Any:
     current: Any = mapping
     for key in path:
@@ -117,6 +128,14 @@ def _get_nested(mapping: dict[str, Any], path: tuple[str, ...]) -> Any:
             return None
         current = current.get(key)
     return current
+
+
+def _get_any(mapping: dict[str, Any], *paths: tuple[str, ...]) -> Any:
+    for path in paths:
+        value = _get_nested(mapping, path)
+        if value not in {None, ""}:
+            return value
+    return None
 
 
 def _numeric_list(values: Any) -> list[float | None]:
@@ -271,17 +290,166 @@ def normalize_analysis_settings(raw: dict[str, Any] | None) -> dict[str, Any]:
     settings = raw or {}
     weights = settings.get("region_weights") or {}
     return {
+        "product_fit_mode": _choice(settings.get("product_fit_mode"), PRODUCT_FIT_MODE_VALUES, "legacy"),
         "fit_strategy": _choice(settings.get("fit_strategy"), FIT_STRATEGY_VALUES, "quick_global"),
+        "sweep_strategies": _bool(settings.get("sweep_strategies")),
         "scan_m": _bool(settings.get("scan_m")),
+        "scan_n": _bool(settings.get("scan_n")),
         "use_best_m_after_scan": _bool(settings.get("use_best_m_after_scan", True)),
         "compare_models": _bool(settings.get("compare_models")),
+        "post_fit_models": _bool(settings.get("post_fit_models")),
+        "ml_assist_enabled": _bool(settings.get("ml_assist_enabled")),
+        "ml_assist_mode": _clean_text(settings.get("ml_assist_mode"), max_len=80) or "advisory",
         "m_values": _clean_text(settings.get("m_values"), max_len=200),
+        "n_values": _clean_text(settings.get("n_values"), max_len=200),
         "region_weights": {
             "reverse": _number(weights.get("reverse")),
             "near_zero": _number(weights.get("near_zero")),
             "forward": _number(weights.get("forward")),
             "high_forward": _number(weights.get("high_forward")),
         },
+    }
+
+
+def normalize_ml_assist(raw: dict[str, Any] | None) -> dict[str, Any]:
+    assist = raw or {}
+    suggested = assist.get("suggested_overrides") if isinstance(assist.get("suggested_overrides"), dict) else {}
+    applied = assist.get("applied_overrides") if isinstance(assist.get("applied_overrides"), dict) else {}
+    models = assist.get("models") if isinstance(assist.get("models"), dict) else {}
+    similar = assist.get("similar") if isinstance(assist.get("similar"), dict) else {}
+    return {
+        "enabled": _bool(assist.get("enabled")),
+        "mode": _clean_text(assist.get("mode"), max_len=80) or "advisory",
+        "status": _clean_text(assist.get("status"), max_len=80),
+        "phase": _clean_text(assist.get("phase"), max_len=80),
+        "policy_version": _int_number(assist.get("policy_version"), 0),
+        "suggested_product_fit_mode": _clean_text(suggested.get("product_fit_mode"), max_len=80),
+        "applied_product_fit_mode": _clean_text(applied.get("product_fit_mode"), max_len=80),
+        "model_status": _clean_text(models.get("status"), max_len=80),
+        "model_prediction_count": len(models.get("predictions") or {}) if isinstance(models.get("predictions"), dict) else 0,
+        "similar_status": _clean_text(similar.get("status"), max_len=80),
+        "similar_record_count": _int_number(similar.get("record_count"), 0),
+        "messages": _text_list(assist.get("messages")),
+        "raw": copy.deepcopy(assist),
+    }
+
+
+def _summary_stats(raw: dict[str, Any] | None) -> dict[str, float | None]:
+    stats = raw or {}
+    return {
+        "mean": _finite_number(stats.get("mean")),
+        "max": _finite_number(stats.get("max")),
+        "median": _finite_number(stats.get("median")),
+        "included_points": _finite_number(stats.get("included_points")),
+    }
+
+
+def _series_point_count(series: Any) -> int:
+    if not isinstance(series, dict):
+        return 0
+    lengths = []
+    for key in ("voltage", "measured", "fitted"):
+        values = series.get(key)
+        if not values:
+            return 0
+        try:
+            lengths.append(len(values))
+        except TypeError:
+            return 0
+    return min(lengths) if lengths else 0
+
+
+def summarize_selected_result(result: dict[str, Any] | None) -> dict[str, Any]:
+    source = result or {}
+    fit = source.get("fit") if isinstance(source.get("fit"), dict) else {}
+    diagnostics = fit.get("diagnostics") if isinstance(fit.get("diagnostics"), dict) else {}
+    selection = source.get("candidate_selection") if isinstance(source.get("candidate_selection"), dict) else {}
+    model_context = source.get("model_context") if isinstance(source.get("model_context"), dict) else {}
+    return {
+        "display_mode": _clean_text(source.get("display_mode"), max_len=80) or "fit",
+        "source": _clean_text(
+            selection.get("source")
+            or model_context.get("display_fit_source")
+            or diagnostics.get("display_fit_source")
+            or "selected_fit",
+            max_len=120,
+        ),
+        "label": _clean_text(selection.get("label"), max_len=200),
+        "candidate_index": _int_number(selection.get("index"), -1),
+        "candidate_rank": _int_number(selection.get("rank"), 0),
+        "evaluator_kind": _clean_text(source.get("evaluator_kind"), max_len=120),
+        "manual_adjusted": _bool(diagnostics.get("manual_adjusted")),
+        "n": _finite_number(fit.get("n")),
+        "m": _finite_number(fit.get("m")),
+        "stats": _summary_stats(fit.get("stats") if isinstance(fit.get("stats"), dict) else {}),
+        "series_point_count": _series_point_count(fit.get("series") or source.get("series")),
+    }
+
+
+def _candidate_series(candidate: dict[str, Any]) -> Any:
+    fit = candidate.get("fit")
+    if isinstance(fit, dict):
+        series = fit.get("series")
+        if series:
+            return series
+    return candidate.get("series")
+
+
+def summarize_candidate(candidate: dict[str, Any], index: int) -> dict[str, Any]:
+    fit = candidate.get("fit") if isinstance(candidate.get("fit"), dict) else {}
+    manual_capability = candidate.get("manual_capability") if isinstance(candidate.get("manual_capability"), dict) else {}
+    point_count = _series_point_count(_candidate_series(candidate))
+    return {
+        "index": index,
+        "rank": _int_number(candidate.get("rank"), index + 1),
+        "source": _clean_text(candidate.get("source"), max_len=120),
+        "label": _clean_text(candidate.get("label"), max_len=200),
+        "reason": _clean_text(candidate.get("reason"), max_len=500),
+        "is_primary": _bool(candidate.get("is_primary")),
+        "diagnostic_only": _bool(candidate.get("diagnostic_only")),
+        "promotable": _bool(candidate.get("promotable")),
+        "can_evaluate_manually": _bool(manual_capability.get("can_evaluate")),
+        "evaluator_kind": _clean_text(candidate.get("evaluator_kind") or manual_capability.get("evaluator_kind"), max_len=120),
+        "has_renderable_fit": bool(fit and point_count > 0),
+        "series_point_count": point_count,
+        "n": _finite_number(candidate.get("n") if candidate.get("n") is not None else fit.get("n")),
+        "m": _finite_number(candidate.get("m") if candidate.get("m") is not None else fit.get("m")),
+        "stats": _summary_stats(candidate.get("stats") if isinstance(candidate.get("stats"), dict) else fit.get("stats")),
+    }
+
+
+def summarize_candidate_context(result: dict[str, Any] | None) -> dict[str, Any]:
+    source = result or {}
+    raw_candidates = source.get("candidates") if isinstance(source.get("candidates"), list) else []
+    candidates = [
+        summarize_candidate(candidate, index)
+        for index, candidate in enumerate(raw_candidates)
+        if isinstance(candidate, dict)
+    ]
+    selected = summarize_selected_result(source)
+    primary = next((item for item in candidates if item.get("is_primary")), {})
+    top = candidates[0] if candidates else {}
+    return {
+        "selected": {
+            "source": selected.get("source"),
+            "label": selected.get("label"),
+            "candidate_index": selected.get("candidate_index"),
+            "candidate_rank": selected.get("candidate_rank"),
+            "display_mode": selected.get("display_mode"),
+        },
+        "candidate_count": len(candidates),
+        "renderable_count": sum(1 for item in candidates if item.get("has_renderable_fit")),
+        "diagnostic_only_count": sum(1 for item in candidates if item.get("diagnostic_only")),
+        "promotable_count": sum(1 for item in candidates if item.get("promotable")),
+        "primary_rank": primary.get("rank"),
+        "top_candidate": {
+            "source": top.get("source"),
+            "label": top.get("label"),
+            "rank": top.get("rank"),
+            "mean": _get_nested(top, ("stats", "mean")) if top else None,
+            "max": _get_nested(top, ("stats", "max")) if top else None,
+        },
+        "candidates": candidates,
     }
 
 
@@ -293,10 +461,15 @@ def normalize_record_payload(
 ) -> dict[str, Any]:
     timestamp = saved_at or datetime.now().isoformat(timespec="seconds")
     raw_result = payload.get("result") or {}
+    run_snapshot = copy.deepcopy(payload.get("run_snapshot") or raw_result.get("run_snapshot") or {})
     component_series = normalize_component_series(
         payload.get("component_series") or _raw_result_series(raw_result)
     )
     result = _result_with_component_series(raw_result, component_series)
+    labels = normalize_labels(payload.get("labels"))
+    selected_result = summarize_selected_result(result)
+    candidate_context = summarize_candidate_context(result)
+    ml_assist = normalize_ml_assist(payload.get("ml_assist") or result.get("ml_assist"))
     return {
         "schema_version": SCHEMA_VERSION,
         "record_type": RECORD_TYPE,
@@ -311,7 +484,12 @@ def normalize_record_payload(
         "manual_history": payload.get("manual_history") or [],
         "fit_delta": payload.get("fit_delta") or {},
         "training_summary": payload.get("training_summary") or {},
+        "run_snapshot": run_snapshot,
         "component_series": component_series,
-        "labels": normalize_labels(payload.get("labels")),
+        "labels": labels,
+        "human_labels": labels,
+        "selected_result": selected_result,
+        "candidate_context": candidate_context,
+        "ml_assist": ml_assist,
         "result": result,
     }
