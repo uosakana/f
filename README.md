@@ -18,6 +18,12 @@ Start the local web app:
 python desktop_app.py
 ```
 
+On Windows, you can also double-click:
+
+```text
+start_workbench.bat
+```
+
 Or start FastAPI directly:
 
 ```powershell
