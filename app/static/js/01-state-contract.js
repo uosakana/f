@@ -77,6 +77,7 @@ const colors = {
   recombination: "#7c3aed",
   diffusion: "#0f766e",
   nonohmic: "#DF42E3",
+  extraCurrent: "#d8c4ff",
   grid: "#d8dee8",
   fineGrid: "#edf1f6",
   text: "#1f2933",
@@ -98,6 +99,11 @@ const componentColumns = [
 const m4ComponentColumns = [
   { key: "recombination", label: "Recombination_Current(A)" },
   { key: "diffusion", label: "Diffusion_Current(A)" },
+];
+
+const extendedComponentColumns = [
+  { key: "extra_current", label: "Extended_Branch_Current(A)" },
+  { key: "extended_nonohmic_total", label: "Nonohmic_Plus_Extended_Current(A)" },
 ];
 
 const requiredComponentKeys = ["voltage", "measured", "fitted", "diode", "ohmic", "nonohmic"];

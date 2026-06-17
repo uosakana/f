@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Dark Current Fitting Workbench</title>
-    <link rel="stylesheet" href="/static/styles.css?v=20260615-review-models-05" />
+    <link rel="stylesheet" href="/static/styles.css?v=20260616-manual-save-polish-02" />
   </head>
   <body>
     <input id="fileInput" class="visually-hidden-file" type="file" accept=".xlsx,.xls,.csv" />
@@ -701,18 +701,18 @@
         </header>
         <div class="save-modal-body">
           <section class="device-card">
-            <div class="device-card-head">
-              <div class="device-orientation-tabs motion-tabs" role="tablist" aria-label="Device orientation">
-                <button class="active" type="button" role="tab" aria-selected="true" data-device-orientation="normal">Normal</button>
-                <button type="button" role="tab" aria-selected="false" data-device-orientation="reverse">Reverse</button>
-              </div>
-            </div>
             <div id="deviceStack" class="device-stack" aria-label="Editable device stack">
               <div class="device-layer">Loading stack...</div>
             </div>
             <div class="device-caption">
               <strong>Device structure</strong>
               <span>Review the stack before saving.</span>
+            </div>
+            <div class="device-card-head">
+              <div class="device-orientation-tabs motion-tabs" role="tablist" aria-label="Device orientation">
+                <button class="active" type="button" role="tab" aria-selected="true" data-device-orientation="normal">Normal</button>
+                <button type="button" role="tab" aria-selected="false" data-device-orientation="reverse">Reverse</button>
+              </div>
             </div>
             <label class="field structure-check-field">
               <input id="saveDeviceChecked" type="checkbox" />
@@ -794,7 +794,7 @@
               <strong>Default output</strong>
               <span>XLSX and replay pack are generated after the record is complete.</span>
             </div>
-            <button id="saveAcceptedRecordBtn" type="button">Save + Export</button>
+            <button id="saveAcceptedRecordBtn" type="button">Save</button>
           </div>
         </footer>
         <div id="saveSuccessOverlay" class="save-success hidden" aria-live="polite">
@@ -1418,24 +1418,24 @@
       </section>
     </div>
     <div id="chartTooltip" class="chart-tooltip hidden"></div>
-    <script src="/static/app.js?v=20260615-review-models-05"></script>
-    <script src="/static/js/01-state-contract.js?v=20260615-review-models-05"></script>
-    <script src="/static/js/02-result-state.js?v=20260615-review-models-05"></script>
-    <script src="/static/js/03-param-controls.js?v=20260615-review-models-05"></script>
-    <script src="/static/js/04-dom-contract.js?v=20260615-review-models-05"></script>
-    <script src="/static/js/05-home-effects.js?v=20260615-review-models-05"></script>
-    <script src="/static/js/06-format-navigation.js?v=20260615-review-models-05"></script>
-    <script src="/static/js/07-params-manual-capability.js?v=20260615-review-models-05"></script>
-    <script src="/static/js/08-backend-requests.js?v=20260615-review-models-05"></script>
-    <script src="/static/js/09-fit-series-record-payload.js?v=20260615-review-models-05"></script>
-    <script src="/static/js/10-records-exports-fitpack.js?v=20260615-review-models-05"></script>
-    <script src="/static/js/11-txt-import.js?v=20260615-review-models-05"></script>
-    <script src="/static/js/12-data-picker.js?v=20260615-review-models-05"></script>
-    <script src="/static/js/13-fit-execution.js?v=20260615-review-models-05"></script>
-    <script src="/static/js/14-result-rendering.js?v=20260615-review-models-05"></script>
-    <script src="/static/js/15-save-device.js?v=20260615-review-models-05"></script>
-    <script src="/static/js/16-diagnostics-assistant.js?v=20260615-review-models-05"></script>
-    <script src="/static/js/17-charts-redraw.js?v=20260615-review-models-05"></script>
-    <script src="/static/js/18-events-bootstrap.js?v=20260615-review-models-05"></script>
+    <script src="/static/app.js?v=20260616-manual-save-polish-02"></script>
+    <script src="/static/js/01-state-contract.js?v=20260616-manual-save-polish-02"></script>
+    <script src="/static/js/02-result-state.js?v=20260616-manual-save-polish-02"></script>
+    <script src="/static/js/03-param-controls.js?v=20260616-manual-save-polish-02"></script>
+    <script src="/static/js/04-dom-contract.js?v=20260616-manual-save-polish-02"></script>
+    <script src="/static/js/05-home-effects.js?v=20260616-manual-save-polish-02"></script>
+    <script src="/static/js/06-format-navigation.js?v=20260616-manual-save-polish-02"></script>
+    <script src="/static/js/07-params-manual-capability.js?v=20260616-manual-save-polish-02"></script>
+    <script src="/static/js/08-backend-requests.js?v=20260616-manual-save-polish-02"></script>
+    <script src="/static/js/09-fit-series-record-payload.js?v=20260616-manual-save-polish-02"></script>
+    <script src="/static/js/10-records-exports-fitpack.js?v=20260616-manual-save-polish-02"></script>
+    <script src="/static/js/11-txt-import.js?v=20260616-manual-save-polish-02"></script>
+    <script src="/static/js/12-data-picker.js?v=20260616-manual-save-polish-02"></script>
+    <script src="/static/js/13-fit-execution.js?v=20260616-manual-save-polish-02"></script>
+    <script src="/static/js/14-result-rendering.js?v=20260616-manual-save-polish-02"></script>
+    <script src="/static/js/15-save-device.js?v=20260616-manual-save-polish-02"></script>
+    <script src="/static/js/16-diagnostics-assistant.js?v=20260616-manual-save-polish-02"></script>
+    <script src="/static/js/17-charts-redraw.js?v=20260616-manual-save-polish-02"></script>
+    <script src="/static/js/18-events-bootstrap.js?v=20260616-manual-save-polish-02"></script>
   </body>
 </html>

@@ -504,10 +504,6 @@ function bindSavePageEvents() {
   document.querySelector(".device-orientation-tabs")?.addEventListener("focusout", clearDeviceOrientationHover);
   onIfPresent("deviceStack", "click", (event) => {
     const stack = event.currentTarget;
-    if (!stack.classList.contains("is-expanded")) {
-      stack.classList.add("is-expanded");
-      return;
-    }
     const button = event.target.closest("[data-insert-after]");
     if (button) {
       stack.classList.add("is-expanded");
@@ -520,9 +516,8 @@ function bindSavePageEvents() {
       selectDeviceLayer(layer.dataset.deviceLayer);
       return;
     }
-    stack.classList.toggle("is-expanded");
-    if (!stack.classList.contains("is-expanded")) closeDeviceLayerEditor();
   });
+  setupSaveCustomSelects();
   onIfPresent("deviceEditName", "input", (event) => updateSelectedDeviceLayer("name", event.target.value));
   onIfPresent("deviceEditThickness", "input", (event) => updateSelectedDeviceLayer("thickness_nm", event.target.value));
   onIfPresent("deviceEditAbsorption", "input", (event) => updateSelectedDeviceLayer("absorption_peak_nm", event.target.value));

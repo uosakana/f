@@ -2,6 +2,9 @@
    Excel preview and range picker workflow
    ========================================================================== */
 
+const DATA_GRID_ROW_COUNT = 2000;
+const DATA_GRID_COL_COUNT = 2000;
+
 function renderPreview(preview) {
   if (!preview || preview.length === 0) {
     $("previewTable").innerHTML = '<div class="preview-empty">No preview.</div>';
@@ -444,8 +447,10 @@ function renderDataGrid() {
     return `<tr><th data-row="${rowNumber}">${rowNumber}</th>${cells}</tr>`;
   }).join("");
 
-  const capped = shape[0] > rows.length || shape[1] > loadedCols
-    ? `<span class="grid-cap-note">Showing ${rows.length} of ${shape[0]} rows and ${loadedCols} of ${shape[1]} columns.</span>`
+  const firstRow = rowOffset + 1;
+  const lastRow = rowOffset + rows.length;
+  const capped = shape[0] > rows.length || shape[1] > loadedCols || rowOffset > 0
+    ? `<span class="grid-cap-note">Showing rows ${firstRow}-${lastRow} of ${shape[0]} and ${loadedCols} of ${shape[1]} columns.</span>`
     : "";
   $("dataGrid").innerHTML = `
     ${capped}
@@ -466,8 +471,8 @@ async function loadDataGrid() {
     sheet_name: $("sheetSelect").value,
     row_offset: "0",
     col_offset: "0",
-    row_count: "500",
-    col_count: "120",
+    row_count: String(DATA_GRID_ROW_COUNT),
+    col_count: String(DATA_GRID_COL_COUNT),
   });
   const payload = await getJson(`/api/grid?${params.toString()}`);
   state.dataGrid = payload.grid;

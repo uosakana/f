@@ -488,6 +488,7 @@ async function activateSelectedTxtBlock() {
     clearFitResultState();
     state.fixedMeasured = null;
     state.plotScale = null;
+    state.dataGrid = null;
     state.manualHistory = [];
     state.manualHistoryActiveId = null;
     renderFileInfo(payload.file);

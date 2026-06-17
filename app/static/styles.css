@@ -17,6 +17,11 @@
 @import url("/static/styles/13-home-data-run-review-passes.css");
 @import url("/static/styles/14-data-txt-run-polish-passes.css");
 @import url("/static/styles/15-review-candidate-stack.css");
-@import url("/static/styles/16-txt-manual-save-loading.css");
+@import url("/static/styles/16-txt-manual-review-loading.css");
 @import url("/static/styles/17-run-loading-ui-infra.css");
-@import url("/static/styles/18-accept-review-final-overrides.css");
+
+/* Final ownership layers: keep these ordered so shared tabs load before page-specific finals. */
+@import url("/static/styles/18-txt-home-shared-final.css");
+@import url("/static/styles/19-save-page-final.css");
+@import url("/static/styles/20-manual-page-final.css");
+@import url("/static/styles/21-review-page-final.css");

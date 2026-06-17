@@ -931,9 +931,10 @@ function showSavePage() {
   requestAnimationFrame(() => page.classList.add("is-visible"));
   updateFlowSteppers("save");
   animateFlowPage("savePage");
-  setTextIfPresent("savePageStatus", "Complete the form, then save the record and export the reusable files.");
+  setTextIfPresent("savePageStatus", "");
   syncDeviceStackLabels();
   syncDeviceOrientationUi();
+  syncSaveCustomSelects?.();
   renderDeviceLayerEditor();
 }
 
@@ -951,7 +952,7 @@ function closeSavePage() {
     page.classList.remove("is-closing");
     $("deviceStack")?.classList.remove("is-expanded");
     updateFlowSteppers(visibleFlowStep());
-  }, 240);
+  }, 380);
 }
 
 function syncDiagnosticInternalToggles(mode, compareId, postId) {

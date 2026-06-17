@@ -40,21 +40,43 @@ function componentMatchesReference(series, key, referenceKey = "fitted") {
   return maxDiff <= scale * 1e-8;
 }
 
+function displaySeriesForComponents(series = {}) {
+  const normalized = { ...(series || {}) };
+  if (hasCompleteSeries(series, "empirical_nonohmic")) {
+    normalized.nonohmic = cloneNumericArray(series.empirical_nonohmic);
+  }
+  if (
+    hasCompleteSeries(series, "extra_current")
+    && !hasCompleteSeries(normalized, "extended_nonohmic_total")
+    && hasCompleteSeries(normalized, "nonohmic")
+  ) {
+    const nonohmic = normalized.nonohmic || [];
+    normalized.extended_nonohmic_total = cloneNumericArray(series.extra_current)
+      .map((value, index) => Number(value) + Number(nonohmic[index] || 0));
+  }
+  return normalized;
+}
+
 function componentColumnsForSeries(series = {}) {
   const columns = componentColumns.slice();
   if (hasCompleteSeries(series, "recombination") && hasCompleteSeries(series, "diffusion")) {
     const diodeIndex = columns.findIndex((column) => column.key === "diode");
     columns.splice(Math.max(0, diodeIndex + 1), 0, ...m4ComponentColumns);
   }
+  if (componentHasVisibleSignal(series, "extra_current")) {
+    const errorIndex = columns.findIndex((column) => column.key === "relative_error");
+    columns.splice(errorIndex >= 0 ? errorIndex : columns.length, 0, ...extendedComponentColumns);
+  }
   return columns;
 }
 
 function fitLegendItems(series = {}) {
+  const normalized = displaySeriesForComponents(series);
   const base = [
     { key: "measured", label: "Measured" },
     { key: "fitted", label: "Fitted" },
   ];
-  if (hasCompleteSeries(series, "recombination") && hasCompleteSeries(series, "diffusion")) {
+  if (hasCompleteSeries(normalized, "recombination") && hasCompleteSeries(normalized, "diffusion")) {
     return [
       ...base,
       { key: "recombination", label: "Recombination" },
@@ -67,6 +89,9 @@ function fitLegendItems(series = {}) {
     { key: "diode", label: "Diode" },
     { key: "ohmic", label: "Ohmic" },
     { key: "nonohmic", label: "Non-ohmic" },
+    ...(componentHasVisibleSignal(normalized, "extra_current")
+      ? [{ key: "extraCurrent", label: "Extended branch", color: colors.extraCurrent }]
+      : []),
   ];
 }
 
@@ -92,7 +117,7 @@ function renderFitLegends(series = {}) {
 
 function componentSeriesPayload(result = currentAcceptedResult()) {
   const normalized = normalizeResultSeries(result);
-  const series = normalized?.fit?.series || normalized?.series || {};
+  const series = displaySeriesForComponents(normalized?.fit?.series || normalized?.series || {});
   const data = {};
   const columns = componentColumnsForSeries(series);
   columns.forEach((column) => {

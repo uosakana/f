@@ -254,18 +254,21 @@ function drawFitChart(series, canvasId = "fitCanvas", options = {}) {
   }
   try {
   const overlays = Array.isArray(options.overlays) ? options.overlays : [];
-  const v = series.voltage || [];
-  const measured = series.measured || [];
-  const fitted = series.fitted || [];
-  const diode = series.diode || [];
-  const ohmic = series.ohmic || [];
-  const nonohmic = series.nonohmic || [];
-  const recombination = series.recombination || [];
-  const diffusion = series.diffusion || [];
-  const hasM4Components = hasCompleteSeries(series, "recombination") && hasCompleteSeries(series, "diffusion");
+  const displaySeries = displaySeriesForComponents(series || {});
+  const v = displaySeries.voltage || [];
+  const measured = displaySeries.measured || [];
+  const fitted = displaySeries.fitted || [];
+  const diode = displaySeries.diode || [];
+  const ohmic = displaySeries.ohmic || [];
+  const nonohmic = displaySeries.nonohmic || [];
+  const extraCurrent = displaySeries.extra_current || [];
+  const recombination = displaySeries.recombination || [];
+  const diffusion = displaySeries.diffusion || [];
+  const hasM4Components = hasCompleteSeries(displaySeries, "recombination") && hasCompleteSeries(displaySeries, "diffusion");
+  const hasExtendedBranch = componentHasVisibleSignal(displaySeries, "extra_current");
   const componentSeries = hasM4Components
     ? [recombination, diffusion, ohmic]
-    : [diode, ohmic, nonohmic];
+    : [diode, ohmic, nonohmic, ...(hasExtendedBranch ? [extraCurrent] : [])];
   const overlayY = overlays.flatMap((item) => item?.series?.fitted || []);
   const allY = [measured, fitted, ...componentSeries, overlayY]
     .flat()
@@ -292,7 +295,7 @@ function drawFitChart(series, canvasId = "fitCanvas", options = {}) {
     x: (x) => box.left + ((x - bounds.minX) / (bounds.maxX - bounds.minX)) * box.width,
     y: (y) => box.top + (1 - ((Math.log10(y) - minLog) / (maxLog - minLog))) * box.height,
   };
-  state.chartMeta[canvasId] = { box, bounds, minLog, maxLog, scale, series };
+  state.chartMeta[canvasId] = { box, bounds, minLog, maxLog, scale, series: displaySeries };
 
   drawAxes(ctx, box, {
     x: "Voltage (V)",
@@ -312,6 +315,9 @@ function drawFitChart(series, canvasId = "fitCanvas", options = {}) {
       drawLogLine(ctx, v, diode, scale, colors.diode, { lineWidth: 1.5, dash: [6, 4] });
       drawLogLine(ctx, v, ohmic, scale, colors.ohmic, { lineWidth: 1.5, dash: [6, 4] });
       drawLogLine(ctx, v, nonohmic, scale, colors.nonohmic, { lineWidth: 1.5, dash: [6, 4] });
+      if (hasExtendedBranch) {
+        drawLogLine(ctx, v, extraCurrent, scale, colors.extraCurrent, { lineWidth: 1.5, dash: [3, 5] });
+      }
     }
     overlays.forEach((item) => {
       const overlaySeries = item.series || {};

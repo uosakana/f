@@ -152,12 +152,22 @@ function candidateSeriesForDisplay(candidate, baseResult) {
   const series = clonePlain(candidate?.fit?.series || candidate?.series || {});
   if (!series.voltage && baseSeries.voltage) series.voltage = clonePlain(baseSeries.voltage);
   if (!series.measured && baseSeries.measured) series.measured = clonePlain(baseSeries.measured);
+  if (arraysNearlyEqual(series.fitted, baseSeries.fitted)) {
+    [
+      "empirical_nonohmic",
+      "extra_current",
+      "extended_nonohmic_total",
+      "v_drop",
+    ].forEach((key) => {
+      if (!series[key] && baseSeries[key]) series[key] = clonePlain(baseSeries[key]);
+    });
+  }
   if (!hasCompleteSeries(series, "diode") && hasCompleteSeries(series, "recombination") && hasCompleteSeries(series, "diffusion")) {
     const recombination = series.recombination || [];
     const diffusion = series.diffusion || [];
     series.diode = recombination.map((value, index) => Number(value) + Number(diffusion[index] || 0));
   }
-  return series;
+  return displaySeriesForComponents(series);
 }
 
 function hasRenderableFitComponents(series = {}) {
@@ -1144,7 +1154,9 @@ async function addManualCheckpointFromCurrent() {
   if (!evaluated || !state.manualDraftResult?.fit) return;
   addManualHistory("Manual checkpoint", state.manualDraftResult);
   renderManualDraftResult(state.manualDraftResult);
-  $("manualLiveStatus").textContent = `Added checkpoint. ${summarizeManualFit(state.manualDraftResult)}`;
+  const summary = summarizeManualFit(state.manualDraftResult);
+  $("manualLiveStatus").textContent = summary;
+  $("manualLiveStatus").title = `Added checkpoint. ${summary}`;
 }
 
 function manualHistoryItemHtml(item, index) {

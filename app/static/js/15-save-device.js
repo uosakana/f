@@ -13,9 +13,147 @@ const saveHypothesisAliases = new Map([
 ]);
 
 const allowedSaveMemberNames = new Set(["lky", "lyy", "zyx", "thd", "cym", "ff", "hhj", "rl", "cw"]);
+const saveCustomSelectIds = ["saveQuality", "saveLeakageSituation", "saveModelSituation"];
 
 function saveHypothesisAliasKey(value) {
   return String(value || "").trim().toLowerCase().replace(/[-_]+/g, " ").replace(/\s+/g, " ");
+}
+
+function saveSelectLabel(select) {
+  return select?.selectedOptions?.[0]?.textContent?.trim() || select?.value || "";
+}
+
+function closeSaveCustomSelects(except = null) {
+  document.querySelectorAll(".save-custom-select.is-open").forEach((control) => {
+    if (control === except) return;
+    control.classList.remove("is-open");
+    control.querySelector(".save-custom-select-button")?.setAttribute("aria-expanded", "false");
+  });
+  if (except !== $("saveHypothesis")?.closest(".field")?.querySelector(".save-custom-suggest")) {
+    closeSaveHypothesisMenu();
+  }
+}
+
+function syncSaveCustomSelect(selectOrId) {
+  const select = typeof selectOrId === "string" ? $(selectOrId) : selectOrId;
+  if (!select) return;
+  const control = select.closest(".field")?.querySelector(".save-custom-select");
+  const button = control?.querySelector(".save-custom-select-button");
+  if (!control || !button) return;
+  button.textContent = saveSelectLabel(select);
+  control.querySelectorAll("[data-save-option]").forEach((optionButton) => {
+    const active = optionButton.dataset.saveOption === select.value;
+    optionButton.classList.toggle("active", active);
+    optionButton.setAttribute("aria-selected", active ? "true" : "false");
+  });
+}
+
+function syncSaveCustomSelects() {
+  saveCustomSelectIds.forEach(syncSaveCustomSelect);
+}
+
+function setupSaveCustomSelects() {
+  saveCustomSelectIds.forEach((id) => {
+    const select = $(id);
+    const field = select?.closest(".field");
+    if (!select || !field || select.dataset.customSelectReady === "true") return;
+    select.dataset.customSelectReady = "true";
+    select.classList.add("save-native-select");
+    const control = document.createElement("div");
+    control.className = "save-custom-select";
+    control.innerHTML = `
+      <button class="save-custom-select-button" type="button" aria-haspopup="listbox" aria-expanded="false"></button>
+      <div class="save-custom-select-menu" role="listbox">
+        ${Array.from(select.options).map((option) => `
+          <button
+            type="button"
+            role="option"
+            data-save-option="${escapeHtml(option.value)}"
+          >${escapeHtml(option.textContent || option.value)}</button>
+        `).join("")}
+      </div>
+    `;
+    field.appendChild(control);
+    const button = control.querySelector(".save-custom-select-button");
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const open = !control.classList.contains("is-open");
+      closeSaveCustomSelects(control);
+      control.classList.toggle("is-open", open);
+      button.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    control.querySelectorAll("[data-save-option]").forEach((optionButton) => {
+      optionButton.addEventListener("click", (event) => {
+        event.stopPropagation();
+        select.value = optionButton.dataset.saveOption || "";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+        syncSaveCustomSelect(select);
+        closeSaveCustomSelects();
+      });
+    });
+    select.addEventListener("change", () => syncSaveCustomSelect(select));
+    syncSaveCustomSelect(select);
+  });
+  if (!setupSaveCustomSelects.boundClose) {
+    document.addEventListener("click", () => closeSaveCustomSelects());
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closeSaveCustomSelects();
+    });
+    setupSaveCustomSelects.boundClose = true;
+  }
+  setupSaveHypothesisMenu();
+}
+
+function closeSaveHypothesisMenu() {
+  const menu = $("saveHypothesis")?.closest(".field")?.querySelector(".save-custom-suggest");
+  menu?.classList.remove("is-open");
+}
+
+function setupSaveHypothesisMenu() {
+  const input = $("saveHypothesis");
+  const field = input?.closest(".field");
+  const datalist = $("saveHypothesisOptions");
+  if (!input || !field || !datalist || input.dataset.customSuggestReady === "true") return;
+  input.dataset.customSuggestReady = "true";
+  input.removeAttribute("list");
+  const menu = document.createElement("div");
+  menu.className = "save-custom-suggest";
+  menu.setAttribute("role", "listbox");
+  field.appendChild(menu);
+
+  function renderSuggestions() {
+    const query = saveHypothesisAliasKey(input.value);
+    const options = Array.from(datalist.options)
+      .map((option) => option.value || option.textContent || "")
+      .filter(Boolean)
+      .filter((value) => !query || saveHypothesisAliasKey(value).includes(query));
+    menu.innerHTML = options.map((value) => `
+      <button type="button" role="option" data-save-suggestion="${escapeHtml(value)}">${escapeHtml(value)}</button>
+    `).join("");
+    menu.querySelectorAll("[data-save-suggestion]").forEach((button) => {
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        input.value = button.dataset.saveSuggestion || "";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        closeSaveHypothesisMenu();
+      });
+    });
+  }
+
+  function openSuggestions(event) {
+    event?.stopPropagation?.();
+    renderSuggestions();
+    closeSaveCustomSelects(menu);
+    menu.classList.add("is-open");
+  }
+
+  input.addEventListener("focus", openSuggestions);
+  input.addEventListener("click", openSuggestions);
+  input.addEventListener("input", () => {
+    renderSuggestions();
+    menu.classList.add("is-open");
+  });
 }
 
 function normalizeSaveHypothesisInput(value) {
@@ -276,6 +414,7 @@ function updateSaveSystemQuality() {
   setTextIfPresent("saveSystemQuality", suggestion.value);
   setTextIfPresent("saveSystemQualityDetail", suggestion.detail);
   if ($("saveQuality")) $("saveQuality").value = suggestion.value;
+  syncSaveCustomSelect("saveQuality");
 }
 
 function markSaveFieldInvalid(element) {
