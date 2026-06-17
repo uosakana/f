@@ -35,6 +35,8 @@ dist/
 # Local experiment files
 *.xlsx
 *.xls
+/*.csv
+/*.fitpack.json
 *.pdf
 /*.txt
 /*.png
