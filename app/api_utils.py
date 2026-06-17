@@ -463,7 +463,14 @@ def _fit_series(dataset, fit) -> dict[str, Any]:
         "nonohmic": fit.currents.nonohmic,
         "relative_error": fit.fit_results["relative_errors"],
     }
-    for key in ("recombination", "diffusion"):
+    for key in (
+        "recombination",
+        "diffusion",
+        "empirical_nonohmic",
+        "extra_current",
+        "extended_nonohmic_total",
+        "v_drop",
+    ):
         values = fit.fit_results.get(key)
         if values is not None:
             series[key] = values

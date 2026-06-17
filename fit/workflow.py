@@ -301,6 +301,10 @@ def _fit_from_post_fit_candidate(
     rel = np.asarray(series.get("relative_error", relative_errors(fitted, data_jd)), dtype=float).reshape(-1)
     recombination = np.asarray(series.get("recombination", []), dtype=float).reshape(-1)
     diffusion = np.asarray(series.get("diffusion", []), dtype=float).reshape(-1)
+    empirical_nonohmic = np.asarray(series.get("empirical_nonohmic", []), dtype=float).reshape(-1)
+    extra_current = np.asarray(series.get("extra_current", []), dtype=float).reshape(-1)
+    extended_nonohmic_total = np.asarray(series.get("extended_nonohmic_total", []), dtype=float).reshape(-1)
+    v_drop = np.asarray(series.get("v_drop", []), dtype=float).reshape(-1)
 
     diagnostics = copy.deepcopy(candidate.get("diagnostics") or {})
     warnings = list(diagnostics.get("warnings") or [])
@@ -349,12 +353,23 @@ def _fit_from_post_fit_candidate(
         fit_results["recombination"] = recombination
     if diffusion.size == fitted.size:
         fit_results["diffusion"] = diffusion
+    if empirical_nonohmic.size == fitted.size:
+        fit_results["empirical_nonohmic"] = empirical_nonohmic
+    if extra_current.size == fitted.size:
+        fit_results["extra_current"] = extra_current
+    if extended_nonohmic_total.size == fitted.size:
+        fit_results["extended_nonohmic_total"] = extended_nonohmic_total
+    if v_drop.size == fitted.size:
+        fit_results["v_drop"] = v_drop
+    summed = diode + ohmic + nonohmic
+    if extra_current.size == fitted.size:
+        summed = summed + extra_current
     currents = Currents(
         total=fitted,
         diode=diode,
         ohmic=ohmic,
         nonohmic=nonohmic,
-        summed=diode + ohmic + nonohmic,
+        summed=summed,
     )
     params_meta = {
         key: value.copy() if isinstance(value, np.ndarray) else copy.deepcopy(value)

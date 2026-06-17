@@ -17,6 +17,8 @@ COMPONENT_SERIES_KEYS = (
     "diffusion",
     "ohmic",
     "nonohmic",
+    "extra_current",
+    "extended_nonohmic_total",
     "relative_error",
 )
 REQUIRED_COMPONENT_SERIES_KEYS = ("voltage", "measured", "fitted", "diode", "ohmic", "nonohmic")
@@ -29,6 +31,8 @@ COMPONENT_SERIES_COLUMNS = (
     {"key": "diffusion", "label": "Diffusion_Current(A)"},
     {"key": "ohmic", "label": "Ohmic_Current(A)"},
     {"key": "nonohmic", "label": "Nonohmic_Current(A)"},
+    {"key": "extra_current", "label": "Extended_Branch_Current(A)"},
+    {"key": "extended_nonohmic_total", "label": "Nonohmic_Plus_Extended_Current(A)"},
     {"key": "relative_error", "label": "Relative_Error(%)"},
 )
 

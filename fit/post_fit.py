@@ -1584,10 +1584,11 @@ def extended_series(
         fitted,
         diode=diode,
         ohmic=ohmic,
-        nonohmic=empirical_nonohmic + extra,
+        nonohmic=empirical_nonohmic,
     )
     series["empirical_nonohmic"] = empirical_nonohmic
     series["extra_current"] = extra
+    series["extended_nonohmic_total"] = empirical_nonohmic + extra
     series["v_drop"] = v_drop
     return series
 
