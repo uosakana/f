@@ -56,6 +56,59 @@ metadata-aware diagnostics unless the data and metadata support stronger claims.
 - If Rsh and k are strongly coupled, report combined leakage and warn rather
   than forcing a physical split.
 
+## Literature Sources
+
+Use recent CQD photodiode papers as the application context, and use older
+semiconductor papers only as the foundational equations behind the diagnostic
+families. These sources justify candidate inclusion and parameter sanity checks;
+they do not prove that a single dark JV curve uniquely identifies the named
+mechanism.
+
+Recent PbS CQD / photodiode context:
+
+- M8-M9 PbS CQD heterointerface and interface-state context comes from the
+  repository prior file `docs/LITERATURE_PRIORS_PBS_CQD_NORMAL_PD.md`,
+  especially Fang 2025,
+  https://doi.org/10.1002/inc2.70003, and Zhong 2026,
+  https://doi.org/10.1002/admt.70952.
+- Wang, Hu, Yuan, Xia, et al., "Colloidal PbS Quantum Dot Photodiode Imager with
+  Suppressed Dark Current," ACS Applied Materials and Interfaces, 2023,
+  https://doi.org/10.1021/acsami.3c12918.
+- Xu, Meng, Sinha, Chowdhury, et al., "Ultrafast Colloidal Quantum Dot Infrared
+  Photodiode," ACS Photonics, 2020,
+  https://doi.org/10.1021/acsphotonics.0c00363.
+- Xia, Lv, Ran, Yuan, et al., "Ultralow Dark Current and Broadband PbS Colloidal
+  Quantum Dot Photodetectors," ACS Photonics, 2026,
+  https://doi.org/10.1021/acsphotonics.6c00366.
+- Colbert, Placencia, Ratcliff, Boercker, et al., "Enhanced Infrared Photodiodes
+  Based on PbS/PbClx Core/Shell Nanocrystals," arXiv, 2021,
+  https://doi.org/10.48550/arXiv.2103.12006.
+- Pang, Deng, Kheradmand, Hagelsieb, et al., "A silicon photonics
+  waveguide-coupled colloidal quantum dot photodiode sensitive beyond 1.6 um,"
+  arXiv, 2024, https://doi.org/10.48550/arXiv.2405.12376.
+
+Foundational device-physics references:
+
+- M0-M4 diode, shunt, and recombination/diffusion candidates use the standard
+  diode and SRH recombination background from Shockley, "The Theory of p-n
+  Junctions in Semiconductors and p-n Junction Transistors," Bell System
+  Technical Journal, 1949,
+  https://doi.org/10.1002/j.1538-7305.1949.tb03645.x; and Shockley and Read,
+  "Statistics of the Recombinations of Holes and Electrons," Physical Review,
+  1952, https://doi.org/10.1103/PhysRev.87.835.
+- M2 empirical non-ohmic leakage is intentionally treated as a residual-capture
+  branch. Do not label it as SCLC, PF, TAT, or interface transport unless the
+  relevant diagnostic candidate and metadata also support that interpretation.
+- M5 SCLC / trap-filled-limit diagnostics: Lampert, "Simplified Theory of
+  Space-Charge-Limited Currents in an Insulator with Traps," Physical Review,
+  1956, https://doi.org/10.1103/PhysRev.103.1648.
+- M6 Poole-Frenkel-like diagnostics: Frenkel, "On Pre-Breakdown Phenomena in
+  Insulators and Electronic Semi-Conductors," Physical Review, 1938,
+  https://doi.org/10.1103/PhysRev.54.647.
+- M7 TAT-like diagnostics: Hurkx, Klaassen, and Knuvers, "A New Recombination
+  Model for Device Simulation Including Tunneling," IEEE Transactions on
+  Electron Devices, 1992, https://doi.org/10.1109/16.121690.
+
 ## First Implementation Stage
 
 Implement and harden these in order:

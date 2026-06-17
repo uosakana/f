@@ -70,7 +70,8 @@ Individual algorithm toggles can exist as internal/debug controls, but they shou
 - Imported TXT, Select Data, Run, and early Review refreshes
 - Unified flow, Home mega menu, Run console, Review tabs, and Save dialog passes
 - Later Home, Select Data, TXT, Run, Review, Manual, Save, and Accept passes
-- Shared UI infrastructure and final Accept/Review overrides
+- Shared UI infrastructure
+- Final ownership layers for shared TXT/Home controls, Save, Manual, and Review
 
 ## CSS Maintenance Rules
 
@@ -81,7 +82,7 @@ The current visual system was built through several page-level passes. Preserve 
 - Repeated selectors with different declarations are not safe to delete mechanically; inspect the cascade and current page rendering first.
 - Avoid new `!important` unless the rule is intentionally overriding a legacy layer that cannot be removed in the same change.
 - For shared controls such as motion tabs, round nav buttons, key action buttons, glass panels, and chart surfaces, update the shared class before adding page-specific overrides.
-- Files `10-18` are cascade-preserving cleanup chunks extracted from the former late override file. Edit the latest relevant chunk first; do not reorder these imports without a visual check.
+- Files `10-17` are cascade-preserving cleanup chunks extracted from former late override passes. Files `18-21` are scoped final ownership layers for shared TXT/Home controls, Save, Manual, and Review. Edit the latest relevant scoped layer first; do not reorder these imports without a visual check.
 
 ## Event Binding Groups
 

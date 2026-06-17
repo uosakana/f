@@ -148,6 +148,7 @@ Keep local concept pages and screenshots out of this group unless they are inten
 ### docs
 
 - `docs/WORKSPACE.md`: workspace boundaries and staging groups.
+- `docs/FRONTEND_STRUCTURE.md`: frontend file boundaries, cascade ownership, and editing rules.
 - `docs/UI_BASELINE.md`: accepted frontend baseline, page-level cleanup rules, and low-token handoff prompt.
 - `docs/FUNCTIONAL_BOUNDARY.md`: fixed current capability surface and service boundary.
 - `docs/CONTRACTS.md`: runtime contract boundary for Python services, HTTP, the static frontend, and future desktop bridge.
@@ -200,7 +201,7 @@ git add -- data_io/__init__.py data_io/data_source.py data_io/cv_import.py data_
 git add -- config.py fit/__init__.py fit/advice.py fit/core.py fit/initialize_parameters.py fit/optimization.py fit/parameter_schema.py fit/region_stats.py fit/strategy.py fit/workflow.py
 git add -- fit/post_fit.py fit/cqd_heterointerface.py
 git add -- ml/baseline_training.py ml/dataset_builder.py ml/fit_assist.py ml/model_bundle.py ml/model_inference.py ml/model_registry.py ml/record_features.py ml/record_schema.py ml/recommender.py ml/similar_records.py ml/training_tasks.py
-git add -- docs/WORKSPACE.md docs/UI_BASELINE.md docs/CONTRACTS.md docs/FUNCTIONAL_BOUNDARY.md docs/ML_RECORDS_AND_TRAINING.md docs/MODEL_SELECTION.md docs/PHYSICS_PARAMETER_REQUIREMENTS.md docs/DEVICE_METADATA_TEMPLATE.md docs/LITERATURE_PRIORS_PBS_CQD_NORMAL_PD.md
+git add -- docs/WORKSPACE.md docs/FRONTEND_STRUCTURE.md docs/UI_BASELINE.md docs/CONTRACTS.md docs/FUNCTIONAL_BOUNDARY.md docs/ML_RECORDS_AND_TRAINING.md docs/MODEL_SELECTION.md docs/PHYSICS_PARAMETER_REQUIREMENTS.md docs/DEVICE_METADATA_TEMPLATE.md docs/LITERATURE_PRIORS_PBS_CQD_NORMAL_PD.md
 git add -- tests
 ```
 
