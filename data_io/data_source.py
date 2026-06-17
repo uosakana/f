@@ -12,6 +12,11 @@ import pandas as pd
 DEFAULT_VOLTAGE_START = -0.5
 DEFAULT_VOLTAGE_END = 0.3
 DEFAULT_VOLTAGE_STEP = 0.01
+CSV_ENCODING_CANDIDATES = ("utf-8-sig", "gb18030", "latin-1")
+DEFAULT_GRID_ROW_COUNT = 2000
+DEFAULT_GRID_COL_COUNT = 2000
+MAX_GRID_ROW_COUNT = 5000
+MAX_GRID_COL_COUNT = 5000
 
 
 @dataclass
@@ -91,6 +96,18 @@ def _normalize_sheet_name(sheet_name: str | int | None) -> str | int | None:
     return sheet_name
 
 
+def _read_csv(path: Path, **kwargs) -> pd.DataFrame:
+    last_error: UnicodeDecodeError | None = None
+    for encoding in CSV_ENCODING_CANDIDATES:
+        try:
+            return pd.read_csv(path, encoding=encoding, **kwargs)
+        except UnicodeDecodeError as exc:
+            last_error = exc
+    if last_error is not None:
+        raise last_error
+    return pd.read_csv(path, **kwargs)
+
+
 def _read_table(path: Path, cell_range: str | None, sheet_name: str | int | None = None) -> np.ndarray:
     start_row, nrows, start_col, end_col = _parse_range(cell_range)
     suffix = path.suffix.lower()
@@ -110,7 +127,7 @@ def _read_table(path: Path, cell_range: str | None, sheet_name: str | int | None
     elif suffix == ".csv":
         if sheet_name is not None:
             raise ValueError("CSV files do not support sheet selection.")
-        frame = pd.read_csv(path, header=None, usecols=usecols, skiprows=start_row or 0, nrows=nrows)
+        frame = _read_csv(path, header=None, usecols=usecols, skiprows=start_row or 0, nrows=nrows)
     else:
         raise ValueError(f"Unsupported data file type: {path.suffix}")
     return frame.to_numpy(dtype=float)
@@ -144,21 +161,22 @@ def inspect_file(
     suffix = data_path.suffix.lower()
 
     if suffix in {".xlsx", ".xls"}:
-        book = pd.ExcelFile(data_path)
-        selected = book.sheet_names[0] if sheet_name is None else _normalize_sheet_name(sheet_name)
+        with pd.ExcelFile(data_path) as book:
+            selected = book.sheet_names[0] if sheet_name is None else _normalize_sheet_name(sheet_name)
+            sheets = list(book.sheet_names)
         full = pd.read_excel(data_path, header=None, sheet_name=selected)
         preview = full.iloc[:preview_rows, :preview_cols]
         return DataFileInfo(
             path=data_path,
             suffix=suffix,
-            sheets=list(book.sheet_names),
+            sheets=sheets,
             selected_sheet=selected,
             shape=tuple(full.shape),
             preview=_preview_rows(preview),
         )
 
     if suffix == ".csv":
-        full = pd.read_csv(data_path, header=None)
+        full = _read_csv(data_path, header=None)
         preview = full.iloc[:preview_rows, :preview_cols]
         return DataFileInfo(
             path=data_path,
@@ -178,25 +196,25 @@ def read_grid_window(
     sheet_name: str | int | None = None,
     row_offset: int = 0,
     col_offset: int = 0,
-    row_count: int = 500,
-    col_count: int = 120,
+    row_count: int = DEFAULT_GRID_ROW_COUNT,
+    col_count: int = DEFAULT_GRID_COL_COUNT,
 ) -> DataGridWindow:
     data_path = _normalize_path(path)
     suffix = data_path.suffix.lower()
     row_offset = max(0, int(row_offset))
     col_offset = max(0, int(col_offset))
-    row_count = min(500, max(1, int(row_count)))
-    col_count = min(120, max(1, int(col_count)))
+    row_count = min(MAX_GRID_ROW_COUNT, max(1, int(row_count)))
+    col_count = min(MAX_GRID_COL_COUNT, max(1, int(col_count)))
 
     if suffix in {".xlsx", ".xls"}:
-        book = pd.ExcelFile(data_path)
-        selected = book.sheet_names[0] if sheet_name is None else _normalize_sheet_name(sheet_name)
+        with pd.ExcelFile(data_path) as book:
+            selected = book.sheet_names[0] if sheet_name is None else _normalize_sheet_name(sheet_name)
         full = pd.read_excel(data_path, header=None, sheet_name=selected)
     elif suffix == ".csv":
         if sheet_name is not None:
             raise ValueError("CSV files do not support sheet selection.")
         selected = None
-        full = pd.read_csv(data_path, header=None)
+        full = _read_csv(data_path, header=None)
     else:
         raise ValueError(f"Unsupported data file type: {data_path.suffix}")
 

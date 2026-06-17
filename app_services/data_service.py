@@ -34,8 +34,8 @@ def read_data_grid(
     sheet_name: str = "",
     row_offset: int = 0,
     col_offset: int = 0,
-    row_count: int = 500,
-    col_count: int = 120,
+    row_count: int = 2000,
+    col_count: int = 2000,
 ) -> dict[str, Any]:
     window = read_grid_window(
         file_path,
@@ -88,4 +88,3 @@ def activate_txt_block(file_path: str | Path, payload: dict[str, Any], save_uplo
             }
         ),
     }
-

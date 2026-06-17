@@ -187,8 +187,8 @@ async def grid_endpoint(
     sheet_name: str = "",
     row_offset: int = 0,
     col_offset: int = 0,
-    row_count: int = 500,
-    col_count: int = 120,
+    row_count: int = 2000,
+    col_count: int = 2000,
 ):
     try:
         file_path = UPLOADS.get(upload_id)
