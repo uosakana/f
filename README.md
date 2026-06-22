@@ -18,11 +18,6 @@ Start the local web app:
 python desktop_app.py
 ```
 
-On Windows, you can also double-click:
-
-```text
-start_workbench.bat
-```
 
 To create a Windows preview package for another PC, run this on the build
 computer:

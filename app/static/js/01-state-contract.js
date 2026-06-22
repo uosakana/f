@@ -38,7 +38,6 @@ const state = {
   selectedDeviceLayerId: null,
   deviceOrientation: "normal",
   flowStep: "home",
-  flowMenuOpen: false,
   flowReturnStep: null,
   deviceLayers: [
     { id: "moox_ag", role: "electrode", name: "MoOx-Ag", thickness_nm: "" },

@@ -1,17 +1,30 @@
 from __future__ import annotations
 
+import tempfile
 import unittest
 from pathlib import Path
 
 from data_io.cv_import import summarize_cv_file
 
 
-class CVImportTest(unittest.TestCase):
-    def test_project_cv_file_is_diagnostic_shape_only(self) -> None:
-        path = Path("cv.txt")
-        self.assertTrue(path.exists(), "cv.txt fixture is expected in the project root")
+def write_synthetic_cv(path: Path, point_count: int = 804) -> None:
+    rows = []
+    for index in range(point_count):
+        voltage = -0.5 + index * (1.0 / (point_count - 1))
+        raw_capacitance = 1.0e-4 + 2.0e-5 * (1.0 - abs(voltage))
+        smooth_capacitance = raw_capacitance * 0.96
+        rows.append(f"{voltage:.6g}\t{raw_capacitance:.8e}\t{smooth_capacitance:.8e}")
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
 
-        summary = summarize_cv_file(path, thickness_nm=300.0, area_cm2=0.045)
+
+class CVImportTest(unittest.TestCase):
+    def test_cv_file_is_diagnostic_shape_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "cv.txt"
+            write_synthetic_cv(path)
+
+            summary = summarize_cv_file(path, thickness_nm=300.0, area_cm2=0.045)
+
         metadata = summary.as_metadata()
 
         self.assertEqual(summary.point_count, 804)

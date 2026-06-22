@@ -16,6 +16,12 @@ function finiteNumbers(values) {
   return values.filter((value) => Number.isFinite(value));
 }
 
+const chartFontFamily = 'Inter, "TASA Orbiter", "Microsoft YaHei", "PingFang SC", Arial, sans-serif';
+
+function chartFont(size, weight = 430) {
+  return `${weight} ${size}px ${chartFontFamily}`;
+}
+
 function chartBounds(xs, ys) {
   const validX = finiteNumbers(xs);
   const validY = finiteNumbers(ys);
@@ -52,13 +58,13 @@ function drawAxes(ctx, box, labels) {
   ctx.lineWidth = 1;
   ctx.strokeRect(box.left, box.top, box.width, box.height);
   ctx.fillStyle = colors.text;
-  ctx.font = "600 13px Segoe UI, Arial";
+  ctx.font = chartFont(13, 520);
   ctx.textAlign = "center";
   if (labels.title) {
     ctx.fillText(labels.title, box.left + box.width / 2, box.top - 10);
   }
   ctx.fillStyle = colors.muted;
-  ctx.font = "12px Segoe UI, Arial";
+  ctx.font = chartFont(12, 430);
   ctx.fillText(labels.x, box.left + box.width / 2, box.top + box.height + 38);
   if (labels.y) {
     ctx.save();
@@ -73,7 +79,7 @@ function drawAxes(ctx, box, labels) {
 function drawXTicks(ctx, box, minX, maxX, count = 4) {
   ctx.strokeStyle = colors.fineGrid;
   ctx.fillStyle = colors.muted;
-  ctx.font = "11px Consolas, monospace";
+  ctx.font = chartFont(11.5, 430);
   ctx.textAlign = "center";
   for (let i = 0; i <= count; i += 1) {
     const value = minX + ((maxX - minX) * i) / count;
@@ -90,7 +96,7 @@ function drawXTicks(ctx, box, minX, maxX, count = 4) {
 function drawLogTicks(ctx, box, minLog, maxLog) {
   ctx.fillStyle = colors.muted;
   ctx.strokeStyle = colors.fineGrid;
-  ctx.font = "11px Consolas, monospace";
+  ctx.font = chartFont(11.5, 430);
   ctx.textAlign = "right";
   const step = Math.max(1, Math.ceil((maxLog - minLog) / 8));
   for (let p = minLog; p <= maxLog; p += step) {
@@ -107,7 +113,7 @@ function drawLogTicks(ctx, box, minLog, maxLog) {
 function drawLinearYTicks(ctx, box, minY, maxY, count = 5, formatter = (value) => value.toPrecision(2)) {
   ctx.fillStyle = colors.muted;
   ctx.strokeStyle = colors.fineGrid;
-  ctx.font = "11px Consolas, monospace";
+  ctx.font = chartFont(11.5, 430);
   ctx.textAlign = "right";
   for (let i = 0; i <= count; i += 1) {
     const value = minY + ((maxY - minY) * i) / count;

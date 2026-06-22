@@ -39,9 +39,6 @@ function manualParamValues(source = "edit") {
   });
 }
 
-function paramsObjectToArray(params) {
-  return [params.j0, params.rs, params.rsh, params.k];
-}
 
 function manualMValue() {
   const raw = $("editM").value.trim();

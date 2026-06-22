@@ -460,3 +460,88 @@
     justify-self: center;
   }
 }
+
+/* UI pass 20b: Review chart parity and clean empty history */
+
+#manualPage.manual-page #manualFitCanvas {
+  margin-top: 2px;
+  height: clamp(410px, 56vh, 560px) !important;
+  border-radius: 16px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.016), rgba(255, 255, 255, 0.004)),
+    rgba(3, 7, 12, 0.44) !important;
+  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.05) !important;
+}
+
+#manualPage.manual-page .manual-history-list:empty {
+  min-height: 18px;
+  padding: 0;
+}
+
+#manualPage.manual-page .manual-bottom-actions {
+  overflow: visible;
+  padding-bottom: 12px;
+}
+
+#manualPage.manual-page #manualAcceptBtn {
+  position: relative;
+  overflow: visible;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.62),
+    0 8px 20px rgba(0, 0, 0, 0.11) !important;
+}
+
+#manualPage.manual-page #manualAcceptBtn::after {
+  content: "";
+  position: absolute;
+  left: 13px;
+  right: 13px;
+  bottom: -9px;
+  height: 15px;
+  z-index: -1;
+  border-radius: 999px;
+  background: rgba(120, 242, 229, 0.45);
+  filter: blur(12px);
+  opacity: 0;
+  transform: translateY(4px) scaleX(0.92);
+  transition:
+    opacity 180ms ease,
+    transform 220ms cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+
+#manualPage.manual-page #manualAcceptBtn:hover:not(:disabled)::after,
+#manualPage.manual-page #manualAcceptBtn:focus-visible::after,
+#manualPage.manual-page #manualAcceptBtn:active::after {
+  opacity: 0.86;
+  transform: translateY(0) scaleX(1);
+}
+/* UI pass 20c: stable manual timeline title and action row */
+
+#manualPage.manual-page .manual-history {
+  min-height: 154px;
+}
+
+#manualPage.manual-page .manual-history-header {
+  min-height: 36px;
+  align-items: center;
+  padding: 0 2px 10px;
+}
+
+#manualPage.manual-page .manual-history-header > span {
+  color: rgba(242, 251, 255, 0.94) !important;
+  font-family: var(--font-ui), "Microsoft YaHei", "PingFang SC", Arial, sans-serif;
+  font-size: 13.5px !important;
+  font-weight: 520 !important;
+  line-height: 1.2;
+  letter-spacing: 0;
+}
+
+#manualPage.manual-page .manual-history-actions {
+  align-self: center;
+}
+
+#manualPage.manual-page .manual-history-list,
+#manualPage.manual-page .manual-history-list:empty {
+  min-height: 106px;
+  padding: 2px 0 8px;
+}

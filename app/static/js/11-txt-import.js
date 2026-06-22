@@ -271,25 +271,30 @@ function renderTxtBlockList() {
     const hasError = block.status === "ok" ? "" : " has-error";
     const warningCount = (block.diagnostics || []).filter((item) => item.level !== "info").length;
     const warning = warningCount ? `<div class="txt-block-warning">${warningCount} diagnostic item(s)</div>` : "";
-    const darkCurrent = isDarkTxtBlock(block)
-      ? `<span>I@-0.5V ${escapeHtml(formatTxtCurrentAtVoltage(block, -0.5))}</span>`
-      : "";
-    const lightVoc = isLightTxtBlock(block)
-      ? `<span>Voc ${escapeHtml(formatTxtOpenCircuitVoltage(block))}</span>`
-      : "";
+    const lambdaText = block.lambda_nm === null || block.lambda_nm === undefined
+      ? "-- nm"
+      : `${formatTxtLambda(block.lambda_nm)} nm`;
+    const modeText = block.mode || block.status || "unknown";
+    const blockMetric = isDarkTxtBlock(block)
+      ? `<div class="txt-block-current">@-0.5V ${escapeHtml(formatTxtCurrentAtVoltage(block, -0.5))}</div>`
+      : isLightTxtBlock(block)
+        ? `<div class="txt-block-current">Voc ${escapeHtml(formatTxtOpenCircuitVoltage(block))}</div>`
+        : `<div class="txt-block-current">${escapeHtml(block.status || "unknown")}</div>`;
     return `
       <label class="txt-block-row${selected}${hasError}" data-txt-row="${escapeHtml(block.id)}">
         <input data-txt-block="${escapeHtml(block.id)}" type="checkbox" ${checked} ${disabled} />
         <div class="txt-block-main">
           <div class="txt-block-title">
             <strong>${escapeHtml(block.name || block.id)}</strong>
-            <span>${escapeHtml(block.status || "unknown")}</span>
+            <span class="txt-block-lambda">${escapeHtml(lambdaText)}</span>
+            <span class="txt-block-mode">${escapeHtml(modeText)}</span>
           </div>
-          <div class="txt-block-meta">${escapeHtml(txtBlockSubtitle(block))} | ${block.point_count || 0} pts</div>
-          <div class="txt-block-ranges">
+          <div class="txt-block-meta">
             <span>V ${escapeHtml(formatRange(block.voltage_range))}</span>
-            ${darkCurrent}
-            ${lightVoc}
+            <span>${block.point_count || 0} pts</span>
+          </div>
+          <div class="txt-block-ranges">
+            ${blockMetric}
           </div>
           ${warning}
         </div>
@@ -395,7 +400,7 @@ function drawTxtPreview() {
   const blocks = selectedTxtBlocks();
   if (!blocks.length) {
     ctx.fillStyle = colors.muted;
-    ctx.font = "13px Segoe UI, Arial";
+    ctx.font = typeof chartFont === "function" ? chartFont(13, 430) : "430 13px Inter, Microsoft YaHei, PingFang SC, Arial, sans-serif";
     ctx.fillText("Select one or more usable blocks to preview.", 24, 34);
     return;
   }

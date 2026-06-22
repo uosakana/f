@@ -198,5 +198,57 @@ class RecordPayloadContractTest(unittest.TestCase):
         self.assertEqual(row["run_post_fit_candidate_count"], 1.0)
 
 
+    def test_training_context_is_normalized_and_flattened(self) -> None:
+        series = {
+            "voltage": [-0.1, 0.0, 0.1],
+            "measured": [1e-9, 2e-9, 3e-9],
+            "fitted": [1.0e-9, 2.0e-9, 3.0e-9],
+            "diode": [1e-10, 2e-10, 3e-10],
+            "ohmic": [5e-10, 6e-10, 7e-10],
+            "nonohmic": [4e-10, 5e-10, 6e-10],
+        }
+        payload = {
+            "sample_context": {
+                "sample_id": "device-1",
+                "batch": "fallback-batch",
+                "process": "anneal",
+                "training_context": {
+                    "device_area_mm2": "0.04",
+                    "batch_tag": "pbs-cqd-a",
+                    "failure_tags": ["shunt", "noise", "unknown"],
+                    "model_feedback": "model_wrong",
+                    "process_note": "ligand A, stored 3 days",
+                },
+            },
+            "result": {
+                "evaluator_kind": "base_j0_rs_rsh_k",
+                "fit": {
+                    "n": 1.4,
+                    "m": 2.0,
+                    "params": [1e-9, 800.0, 5e7, 2e-8],
+                    "stats": {"mean": 4.0, "max": 8.0},
+                    "diagnostics": {},
+                    "series": series,
+                },
+                "series": series,
+            },
+            "labels": {"accepted": True, "quality": "acceptable"},
+        }
+
+        record = normalize_record_payload(payload, record_id="rec-training", saved_at="2026-06-01T00:00:00")
+        row = flatten_record(record)
+
+        training_context = record["sample_context"]["training_context"]
+        self.assertEqual(training_context["device_area_mm2"], 0.04)
+        self.assertEqual(training_context["batch_tag"], "pbs-cqd-a")
+        self.assertEqual(training_context["failure_tags"], ["shunt", "noise"])
+        self.assertEqual(training_context["model_feedback"], "model_wrong")
+        self.assertEqual(row["device_area_mm2"], 0.04)
+        self.assertEqual(row["training_batch_tag"], "pbs-cqd-a")
+        self.assertEqual(row["training_failure_tags"], "shunt|noise")
+        self.assertEqual(row["training_model_feedback"], "model_wrong")
+        self.assertEqual(row["training_process_note"], "ligand A, stored 3 days")
+
+
 if __name__ == "__main__":
     unittest.main()

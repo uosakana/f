@@ -132,7 +132,11 @@ function bindTxtImportEvents() {
       syncTxtScaleButtons();
       drawTxtPreview();
     });
+    button.addEventListener("mouseenter", () => syncTxtScaleTabIndicator(button, { hover: true }));
+    button.addEventListener("focus", () => syncTxtScaleTabIndicator(button, { hover: true }));
   });
+  document.querySelector(".txt-import-page .segmented-control")?.addEventListener("mouseleave", clearTxtScaleTabHover);
+  document.querySelector(".txt-import-page .segmented-control")?.addEventListener("focusout", clearTxtScaleTabHover);
   ["txtFitVoltageMin", "txtFitVoltageMax"].forEach((id) => {
     onIfPresent(id, "input", () => {
       state.txtFitRangeTouched = true;
@@ -352,13 +356,6 @@ function bindFlowNavigationEvents() {
   });
   $("reviewBackModelBtn").addEventListener("click", showModelPage);
   onIfPresent("reviewHomeBtn", "click", showHomePage);
-  onIfPresent("reviewExportFitpackBtn", "click", () => {
-    try {
-      exportFitpack();
-    } catch (error) {
-      showError(error);
-    }
-  });
   $("reviewManualFitBtn").addEventListener("click", showManualPage);
   $("reviewAcceptFitBtn").addEventListener("click", showSavePage);
   $("reviewCandidateList").addEventListener("click", (event) => {
@@ -438,7 +435,6 @@ function bindFlowNavigationEvents() {
 }
 
 function bindFlowStepperEvents() {
-  state.flowMenuOpen = false;
   updateFlowSteppers();
 }
 
@@ -506,13 +502,11 @@ function bindSavePageEvents() {
     const stack = event.currentTarget;
     const button = event.target.closest("[data-insert-after]");
     if (button) {
-      stack.classList.add("is-expanded");
       addModifierLayer(button.dataset.insertAfter);
       return;
     }
     const layer = event.target.closest("[data-device-layer]");
     if (layer) {
-      stack.classList.add("is-expanded");
       selectDeviceLayer(layer.dataset.deviceLayer);
       return;
     }
@@ -522,6 +516,15 @@ function bindSavePageEvents() {
   onIfPresent("deviceEditThickness", "input", (event) => updateSelectedDeviceLayer("thickness_nm", event.target.value));
   onIfPresent("deviceEditAbsorption", "input", (event) => updateSelectedDeviceLayer("absorption_peak_nm", event.target.value));
   onIfPresent("deviceEditorCloseBtn", "click", closeDeviceLayerEditor);
+  if (!bindSavePageEvents.boundDeviceEditorOutsideClose) {
+    document.addEventListener("click", (event) => {
+      const savePage = $("savePage");
+      if (!savePage || savePage.classList.contains("hidden") || !state.selectedDeviceLayerId) return;
+      if (event.target.closest("#deviceLayerEditor") || event.target.closest("#deviceStack")) return;
+      closeDeviceLayerEditor();
+    });
+    bindSavePageEvents.boundDeviceEditorOutsideClose = true;
+  }
   onIfPresent("saveAgingDays", "wheel", adjustAgingDaysByWheel, { passive: false });
 }
 
@@ -531,13 +534,6 @@ function bindAssistantEvents() {
   $("assistantQuestion").addEventListener("keydown", (event) => {
     if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
       sendAssistantQuestion().catch(showError);
-    }
-  });
-  onIfPresent("reviewAssistantClearBtn", "click", resetAssistantConversation);
-  onIfPresent("reviewAssistantSendBtn", "click", () => sendAssistantQuestion("reviewAssistantQuestion", "reviewAssistantSendBtn").catch(showError));
-  onIfPresent("reviewAssistantQuestion", "keydown", (event) => {
-    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
-      sendAssistantQuestion("reviewAssistantQuestion", "reviewAssistantSendBtn").catch(showError);
     }
   });
 }
@@ -576,7 +572,8 @@ function showError(error) {
   const message = error.message || String(error);
   setStatus(message);
   if (!$("savePage").classList.contains("hidden")) {
-    $("savePageStatus").textContent = message;
+    const status = $("savePageStatus");
+    if (status) status.textContent = message === "Save required fields need attention." ? "" : message;
   }
   if (!$("manualPage").classList.contains("hidden")) {
     $("manualLiveStatus").textContent = message;

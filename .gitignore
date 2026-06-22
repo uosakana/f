@@ -33,6 +33,7 @@ dist/
 *.spec
 
 # Local experiment files
+userdata/
 *.xlsx
 *.xls
 /*.csv

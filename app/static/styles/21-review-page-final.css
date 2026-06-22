@@ -294,3 +294,32 @@
 .review-model-row small {
   grid-column: 2 / 4;
 }
+
+/* UI pass 21b: compact Review decision actions */
+
+.result-review-page .review-actions {
+  width: fit-content;
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  justify-content: center;
+  justify-self: center;
+  margin-inline: auto;
+  gap: 9px;
+}
+
+.result-review-page .review-actions button,
+.result-review-page #reviewManualFitBtn.secondary {
+  min-width: 108px;
+  max-width: 132px;
+  width: auto;
+  padding: 0 16px;
+}
+/* UI pass 21c: relaxed Decision spacing */
+
+.result-review-page .review-decision-card {
+  padding-bottom: 13px;
+}
+
+.result-review-page .review-actions {
+  margin-top: 12px;
+}

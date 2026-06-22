@@ -13,7 +13,7 @@ const saveHypothesisAliases = new Map([
 ]);
 
 const allowedSaveMemberNames = new Set(["lky", "lyy", "zyx", "thd", "cym", "ff", "hhj", "rl", "cw"]);
-const saveCustomSelectIds = ["saveQuality", "saveLeakageSituation", "saveModelSituation"];
+const saveCustomSelectIds = ["saveQuality", "saveLeakageSituation", "saveModelSituation", "saveModelFeedback"];
 
 function saveHypothesisAliasKey(value) {
   return String(value || "").trim().toLowerCase().replace(/[-_]+/g, " ").replace(/\s+/g, " ");
@@ -186,10 +186,12 @@ function markDeviceStructureDirty() {
 function syncSaveFieldsToRecordForm() {
   const member = normalizedSaveMemberName();
   const leakage = $("saveLeakageSituation")?.value || "";
+  const trainingContext = typeof currentTrainingContextPayload === "function" ? currentTrainingContextPayload() : {};
+  const batchTag = trainingContext.batch_tag || "accepted-fit";
   if ($("saveSampleId")) $("saveSampleId").value = member;
-  if ($("saveBatch")) $("saveBatch").value = "accepted-fit";
+  if ($("saveBatch")) $("saveBatch").value = batchTag;
   $("sampleId").value = member;
-  $("sampleBatch").value = "accepted-fit";
+  $("sampleBatch").value = batchTag;
   $("comparisonGroup").value = leakage;
   $("labelQuality").value = $("saveQuality").value;
   $("labelHypothesis").value = normalizeSaveHypothesisInput($("saveHypothesis").value) || "none";
@@ -223,7 +225,7 @@ function setDeviceOrientation(orientation) {
   state.deviceOrientation = orientation;
   state.selectedDeviceLayerId = null;
   state.deviceLayers = cloneDevicePreset(orientation);
-  $("deviceStack")?.classList.remove("is-expanded");
+  $("deviceStack")?.classList.remove("is-expanded", "is-editing");
   markDeviceStructureDirty();
   syncDeviceOrientationUi();
   renderDeviceStack();
@@ -327,10 +329,12 @@ function renderDeviceLayerEditor() {
   const layer = selectedDeviceLayer();
   if (!editor) return;
   if (!state.selectedDeviceLayerId || !layer) {
+    editor.classList.remove("is-open");
     editor.classList.add("hidden");
     return;
   }
   editor.classList.remove("hidden");
+  editor.classList.add("is-open");
   setTextIfPresent("deviceEditorTitle", layer.name || "Layer");
   setTextIfPresent("deviceEditorRole", layer.role || "modifier");
   $("deviceEditName").value = layer.name || "";
@@ -341,13 +345,14 @@ function renderDeviceLayerEditor() {
 function selectDeviceLayer(id) {
   if (!state.deviceLayers.some((layer) => layer.id === id)) return;
   state.selectedDeviceLayerId = id;
-  $("deviceStack")?.classList.add("is-expanded");
+  $("deviceStack")?.classList.add("is-editing");
   renderDeviceStack();
   renderDeviceLayerEditor();
 }
 
 function closeDeviceLayerEditor() {
   state.selectedDeviceLayerId = null;
+  $("deviceStack")?.classList.remove("is-editing");
   renderDeviceStack();
   renderDeviceLayerEditor();
 }
@@ -377,7 +382,7 @@ function addModifierLayer(afterIndex) {
     absorption_peak_nm: "",
   });
   state.selectedDeviceLayerId = state.deviceLayers[index + 1].id;
-  $("deviceStack")?.classList.add("is-expanded");
+  $("deviceStack")?.classList.add("is-editing");
   markDeviceStructureDirty();
   renderDeviceStack();
   renderDeviceLayerEditor();
@@ -411,8 +416,6 @@ function suggestedQualityFromFit(fit) {
 
 function updateSaveSystemQuality() {
   const suggestion = suggestedQualityFromFit(currentAcceptedResult()?.fit);
-  setTextIfPresent("saveSystemQuality", suggestion.value);
-  setTextIfPresent("saveSystemQualityDetail", suggestion.detail);
   if ($("saveQuality")) $("saveQuality").value = suggestion.value;
   syncSaveCustomSelect("saveQuality");
 }
@@ -426,18 +429,7 @@ function markSaveFieldInvalid(element) {
   window.setTimeout(() => field.classList.remove("is-invalid-shake"), 640);
 }
 
-async function evaluateManualPage() {
-  syncHiddenManualInputs();
-  await evaluateManualParams({ target: "manual" });
-  if (state.manualDraftResult?.fit?.series) {
-    addManualHistory("Manual evaluate", state.manualDraftResult);
-  }
-}
 
-async function refitManualPage() {
-  syncHiddenManualInputs();
-  await runAnalysis({ useInitialParams: true });
-}
 
 function validateSavePageInputs() {
   const missing = [];
@@ -489,7 +481,7 @@ function validateSavePageInputs() {
       deviceCheckInput,
     ].find((input) => input && input.closest(".field")?.classList.contains("is-invalid-shake"));
     firstInvalid?.focus?.();
-    throw new Error(`Complete required save fields: ${missing.join(", ")}.`);
+    throw new Error("Save required fields need attention.");
   }
 }
 

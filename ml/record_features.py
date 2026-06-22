@@ -126,6 +126,7 @@ def flatten_record(record: dict[str, Any]) -> dict[str, Any]:
     params = list(fit.get("params") or [])
     labels = record.get("labels", {}) or {}
     context = record.get("sample_context", {}) or {}
+    training_context = context.get("training_context", {}) if isinstance(context.get("training_context"), dict) else {}
     training_summary = record.get("training_summary", {}) or {}
     fit_delta = record.get("fit_delta", {}) or {}
     settings = record.get("analysis_settings", {}) or {}
@@ -187,6 +188,11 @@ def flatten_record(record: dict[str, Any]) -> dict[str, Any]:
         "aging_days": _as_float(context.get("aging_days")),
         "expected_outcome": context.get("expected_outcome"),
         "comparison_group": context.get("comparison_group"),
+        "device_area_mm2": _as_float(training_context.get("device_area_mm2")),
+        "training_batch_tag": training_context.get("batch_tag"),
+        "training_failure_tags": "|".join(training_context.get("failure_tags") or []),
+        "training_model_feedback": training_context.get("model_feedback"),
+        "training_process_note": training_context.get("process_note"),
         "manual_checkpoint_count": _as_float(training_summary.get("manual_checkpoint_count")),
         "recommended_training_use": training_summary.get("recommended_training_use"),
         "dominant_parameter_changes": json.dumps(training_summary.get("dominant_parameter_changes") or [], ensure_ascii=False),

@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any
 
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 RECORD_TYPE = "fit_label"
 COMPONENT_SERIES_KEYS = (
     "voltage",
@@ -83,6 +83,8 @@ NEXT_ACTION_VALUES = (
 SAMPLE_ROLE_VALUES = ("unknown", "reference", "control", "treatment", "target")
 FIT_STRATEGY_VALUES = ("auto", "quick_global", "robust_global", "weighted_regions", "staged_physical", "continuation_fit")
 PRODUCT_FIT_MODE_VALUES = ("legacy", "fast_fit", "diagnostic_fit")
+TRAINING_FAILURE_TAG_VALUES = ("shunt", "contact", "noise", "hysteresis", "outlier", "unstable")
+MODEL_FEEDBACK_VALUES = ("uncertain", "model_correct", "model_wrong", "diagnostic_useful", "manual_override")
 
 
 def _clean_text(value: Any, *, max_len: int = 500) -> str:
@@ -262,6 +264,20 @@ def normalize_labels(raw: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def normalize_training_context(raw: dict[str, Any] | None) -> dict[str, Any]:
+    context = raw if isinstance(raw, dict) else {}
+    device_area = _finite_number(context.get("device_area_mm2"))
+    if device_area is not None and device_area <= 0:
+        device_area = None
+    return {
+        "device_area_mm2": device_area,
+        "batch_tag": _clean_text(context.get("batch_tag"), max_len=120),
+        "failure_tags": _text_list(context.get("failure_tags"), TRAINING_FAILURE_TAG_VALUES),
+        "model_feedback": _choice(context.get("model_feedback"), MODEL_FEEDBACK_VALUES, "uncertain"),
+        "process_note": _clean_text(context.get("process_note"), max_len=500),
+    }
+
+
 def normalize_sample_context(raw: dict[str, Any] | None) -> dict[str, Any]:
     context = raw or {}
     device_stack = context.get("device_stack") or []
@@ -276,6 +292,7 @@ def normalize_sample_context(raw: dict[str, Any] | None) -> dict[str, Any]:
         "expected_outcome": _clean_text(context.get("expected_outcome"), max_len=500),
         "comparison_group": _clean_text(context.get("comparison_group"), max_len=120),
         "aging_days": _number(context.get("aging_days"), 0.0),
+        "training_context": normalize_training_context(context.get("training_context")),
         "device_stack": [
             {
                 "index": int(_number(layer.get("index"), idx) or idx),

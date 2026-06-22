@@ -36,8 +36,7 @@
     grid-template-rows: minmax(300px, 1fr) minmax(220px, 0.55fr);
   }
 
-  .review-analysis-grid,
-  .save-modal-body {
+  .review-analysis-grid {
     grid-template-columns: 1fr;
   }
 
@@ -47,17 +46,8 @@
     width: auto;
   }
 
-  .save-modal-footer .record-actions {
-    grid-template-columns: 1fr;
-  }
-
   .txt-block-panel {
     width: auto;
-  }
-
-  .flow-motion-control {
-    margin-left: 0;
-    justify-self: end;
   }
 }
 
@@ -69,33 +59,11 @@
   .topbar,
   .top-actions,
   .data-picker-header,
-  .save-modal-header,
   .data-picker-toolbar,
   .txt-import-header,
   .txt-preview-toolbar {
     align-items: stretch;
     flex-direction: column;
-  }
-
-  .flow-motion-control {
-    margin-left: 0;
-    width: 100%;
-    justify-content: flex-start;
-  }
-
-  .flow-motion-shell {
-    min-width: 0;
-    flex: 1;
-  }
-
-  .flow-trigger {
-    width: 100%;
-  }
-
-  .flow-motion-menu {
-    left: 0;
-    right: auto;
-    width: min(100%, 280px);
   }
 
   .data-picker-actions,
@@ -134,11 +102,8 @@
   }
 
   .model-options-grid,
-  .save-hero-grid,
-  .save-form-grid,
   .manual-param-grid,
   .review-analysis-grid,
-  .save-modal-body,
   .txt-import-grid {
     grid-template-columns: 1fr;
   }
@@ -164,24 +129,6 @@
   .home-action-card {
     min-height: 46px;
     width: 100%;
-  }
-
-  .save-section-title {
-    display: block;
-  }
-
-  .save-page {
-    padding: 12px;
-  }
-
-  .save-modal-footer,
-  .save-modal-header {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .save-modal-footer .record-actions {
-    grid-template-columns: 1fr;
   }
 
   canvas {

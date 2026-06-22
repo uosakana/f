@@ -125,55 +125,6 @@ function refreshVoltageModeUi() {
   setHidden("excelVoltageGroup", !usesExcelVoltage());
 }
 
-function productFlowControlHtml() {
-  return `
-    <div class="flow-motion-control" data-flow-motion aria-label="Product workflow">
-      <button class="flow-back-button" type="button" data-flow-back aria-label="Back one workflow step">
-        <span aria-hidden="true">&lt;</span>
-      </button>
-      <div class="flow-motion-shell">
-        <button class="flow-trigger" type="button" data-flow-trigger aria-expanded="false">
-          <span class="flow-trigger-kicker">Workflow</span>
-          <strong data-flow-current-label>Data</strong>
-          <span class="flow-trigger-icon" aria-hidden="true">v</span>
-        </button>
-        <div class="flow-motion-menu" data-flow-menu>
-          ${productFlowSteps
-            .map(
-              (step, index) => `
-                <button class="flow-menu-item" type="button" data-flow-step="${step.id}" style="--flow-index:${index}">
-                  <span class="flow-menu-dot">${String(index + 1).padStart(2, "0")}</span>
-                  <strong>${step.label}</strong>
-                  <small data-flow-item-state>Ready</small>
-                </button>
-              `
-            )
-            .join("")}
-        </div>
-      </div>
-    </div>
-  `;
-}
-
-function installFlowSteppers() {
-  const targets = [
-    "#dataPickerOverlay .data-picker-header",
-    "#modelPage .data-picker-header",
-    "#resultPage .data-picker-header",
-    "#manualPage .data-picker-header",
-    "#savePage .save-modal-header",
-  ];
-  for (const selector of targets) {
-    const header = document.querySelector(selector);
-    if (!header || header.querySelector("[data-flow-motion]")) continue;
-    const template = document.createElement("template");
-    template.innerHTML = productFlowControlHtml().trim();
-    const control = template.content.firstElementChild;
-    const actions = header.querySelector(".data-picker-actions, #saveBackReviewBtn");
-    header.insertBefore(control, actions || null);
-  }
-}
-
 function visibleFlowStep() {
   if (!$("savePage").classList.contains("hidden")) return "save";
   if (!$("manualPage").classList.contains("hidden")) return "manual";
@@ -192,112 +143,8 @@ function flowStepAvailable(step) {
   return false;
 }
 
-function flowStepBlockedMessage(step) {
-  if (step === "fit") return "Select a current data range before moving to Fit.";
-  if (step === "review") return "Run a fit before moving to Review.";
-  if (step === "manual") return "Run or select a fit before manual tuning.";
-  if (step === "save") return "Accept or display a fit before saving a record.";
-  return "This workflow step is not available yet.";
-}
-
 function updateFlowSteppers(step = visibleFlowStep()) {
   state.flowStep = step;
-  const activeIndex = productFlowSteps.findIndex((item) => item.id === step);
-  const active = productFlowSteps[activeIndex];
-  document.querySelectorAll("[data-flow-motion]").forEach((control) => {
-    control.dataset.activeStep = step;
-    control.classList.toggle("is-open", state.flowMenuOpen);
-    const label = control.querySelector("[data-flow-current-label]");
-    if (label) label.textContent = active?.label || "Workflow";
-    const trigger = control.querySelector("[data-flow-trigger]");
-    if (trigger) trigger.setAttribute("aria-expanded", state.flowMenuOpen ? "true" : "false");
-    const back = control.querySelector("[data-flow-back]");
-    if (back) back.disabled = activeIndex <= 0;
-    control.querySelectorAll("[data-flow-step]").forEach((button) => {
-      const itemStep = button.dataset.flowStep;
-      const itemIndex = productFlowSteps.findIndex((item) => item.id === itemStep);
-      const available = flowStepAvailable(itemStep);
-      button.classList.toggle("is-active", itemStep === step);
-      button.classList.toggle("is-complete", activeIndex >= 0 && itemIndex >= 0 && itemIndex < activeIndex);
-      button.classList.toggle("is-locked", !available && itemStep !== "data");
-      button.setAttribute("aria-current", itemStep === step ? "step" : "false");
-      button.setAttribute("aria-disabled", available || itemStep === "data" ? "false" : "true");
-      const stateLabel = button.querySelector("[data-flow-item-state]");
-      if (stateLabel) {
-        if (itemStep === step) stateLabel.textContent = "Current";
-        else if (activeIndex >= 0 && itemIndex >= 0 && itemIndex < activeIndex) stateLabel.textContent = "Back";
-        else if (available || itemStep === "data") stateLabel.textContent = "Open";
-        else stateLabel.textContent = "Locked";
-      }
-    });
-  });
-}
-
-function setFlowMenuOpen(open) {
-  state.flowMenuOpen = Boolean(open);
-  updateFlowSteppers();
-  animateFlowMenu(state.flowMenuOpen);
-}
-
-function toggleFlowMenu() {
-  setFlowMenuOpen(!state.flowMenuOpen);
-}
-
-function animateFlowMenu(open) {
-  document.querySelectorAll("[data-flow-motion]").forEach((control) => {
-    const trigger = control.querySelector("[data-flow-trigger]");
-    if (trigger) {
-      trigger.animate(
-        open
-          ? [
-              { transform: "translateY(0) scale(1)" },
-              { transform: "translateY(-2px) scale(1.035)" },
-              { transform: "translateY(-1px) scale(1.01)" },
-            ]
-          : [
-              { transform: "translateY(-1px) scale(1.01)" },
-              { transform: "translateY(0) scale(0.985)" },
-              { transform: "translateY(0) scale(1)" },
-            ],
-        { duration: open ? 320 : 210, easing: "cubic-bezier(0.2, 0.9, 0.2, 1)" }
-      );
-    }
-
-    control.querySelectorAll("[data-flow-step]").forEach((item, index) => {
-      item.animate(
-        open
-          ? [
-              { opacity: 0, transform: "translate(30px, -12px) rotate(-4deg) scale(0.68)", filter: "blur(6px)" },
-              { opacity: 1, transform: "translate(-6px, 2px) rotate(1deg) scale(1.045)", filter: "blur(0)" },
-              { opacity: 1, transform: "translate(0, 0) rotate(0) scale(1)", filter: "blur(0)" },
-            ]
-          : [
-              { opacity: 1, transform: "translate(0, 0) rotate(0) scale(1)", filter: "blur(0)" },
-              { opacity: 0, transform: "translate(18px, -8px) rotate(-2deg) scale(0.86)", filter: "blur(5px)" },
-            ],
-        {
-          duration: open ? 420 : 180,
-          delay: open ? index * 42 : Math.max(0, 120 - index * 18),
-          easing: open ? "cubic-bezier(0.16, 1.18, 0.28, 1)" : "cubic-bezier(0.4, 0, 0.2, 1)",
-          fill: "both",
-        }
-      );
-    });
-  });
-}
-
-function navigateFlowBack() {
-  const visible = visibleFlowStep();
-  if (visible === "save") {
-    const returnStep = state.flowReturnStep || "review";
-    setHidden("savePage", true);
-    state.flowReturnStep = null;
-    navigateProductFlow(returnStep);
-    return;
-  }
-  const activeIndex = productFlowSteps.findIndex((item) => item.id === visible);
-  if (activeIndex <= 0) return;
-  navigateProductFlow(productFlowSteps[activeIndex - 1].id);
 }
 
 function animateFlowPage(id) {
@@ -306,30 +153,6 @@ function animateFlowPage(id) {
   element.classList.remove("flow-enter");
   void element.offsetWidth;
   element.classList.add("flow-enter");
-}
-
-function navigateProductFlow(step) {
-  if (!flowStepAvailable(step)) {
-    setStatus(flowStepBlockedMessage(step));
-    updateFlowSteppers();
-    return;
-  }
-  state.flowMenuOpen = false;
-  if (step !== "save") {
-    setHidden("savePage", true);
-  }
-  if (step === "data") {
-    if (state.dataGrid) openDataPicker();
-    else showHomePage();
-  } else if (step === "fit") {
-    showModelPage();
-  } else if (step === "review") {
-    showResultPage();
-  } else if (step === "manual") {
-    showManualPage();
-  } else if (step === "save") {
-    showSavePage();
-  }
 }
 
 function setDataPickerVisible(visible) {
@@ -403,8 +226,16 @@ function resetWorkspaceForHome() {
   if ($("saveHypothesis")) $("saveHypothesis").value = "None";
   if ($("saveLeakageSituation")) $("saveLeakageSituation").value = "normal";
   if ($("saveModelSituation")) $("saveModelSituation").value = "current_model_ok";
+  if ($("saveModelFeedback")) $("saveModelFeedback").value = "uncertain";
   if ($("saveSampleId")) $("saveSampleId").value = "";
   if ($("saveBatch")) $("saveBatch").value = "";
+  ["saveDeviceArea", "saveBatchTag", "saveProcessNote"].forEach((id) => {
+    if ($(id)) $(id).value = "";
+  });
+  document.querySelectorAll("[data-save-failure-tag]").forEach((input) => {
+    input.checked = false;
+  });
+  document.querySelector(".save-training-context")?.removeAttribute("open");
   setDeviceStructureChecked(false);
   $("deviceStack")?.classList.remove("is-expanded", "is-switching", "is-invalid-shake");
   $("savePage")?.classList.remove("is-visible", "is-closing");
@@ -453,7 +284,10 @@ function syncTxtScaleButtons() {
     button.classList.toggle("active", button.dataset.txtScale === state.txtScale);
   });
   const control = document.querySelector(".txt-import-page .segmented-control");
-  if (control) control.dataset.activeScale = state.txtScale;
+  if (control) {
+    control.dataset.activeScale = state.txtScale;
+    requestAnimationFrame(() => syncTxtScaleTabIndicator(state.txtScale));
+  }
 }
 
 function showTxtImportPage() {
@@ -666,6 +500,56 @@ function syncRangeTabIndicator(controlOrSelector, buttonOrPreset, options = {}) 
 
 function clearRangeTabHover(selector) {
   document.querySelector(selector)?.classList.remove("is-hovering");
+}
+
+function txtScaleButton(control, scale) {
+  if (!control) return null;
+  if (typeof scale === "string") return control.querySelector(`[data-txt-scale="${scale}"]`);
+  return control.querySelector("button.active");
+}
+
+function syncTxtScaleTabIndicator(buttonOrScale, options = {}) {
+  const control = document.querySelector(".txt-import-page .segmented-control");
+  if (!control) return;
+  const button = typeof buttonOrScale === "string" ? txtScaleButton(control, buttonOrScale) : buttonOrScale;
+  if (!button) return;
+  const controlRect = control.getBoundingClientRect();
+  const buttonRect = button.getBoundingClientRect();
+  const next = {
+    x: buttonRect.left - controlRect.left,
+    y: buttonRect.top - controlRect.top,
+    w: buttonRect.width,
+    h: buttonRect.height,
+  };
+  const previousX = parseFloat(control.style.getPropertyValue("--txt-scale-tab-x"));
+  const previousW = parseFloat(control.style.getPropertyValue("--txt-scale-tab-w"));
+  const prefix = options.hover ? "--txt-scale-hover" : "--txt-scale-tab";
+  control.style.setProperty(`${prefix}-x`, `${next.x}px`);
+  control.style.setProperty(`${prefix}-y`, `${next.y}px`);
+  control.style.setProperty(`${prefix}-w`, `${next.w}px`);
+  control.style.setProperty(`${prefix}-h`, `${next.h}px`);
+  if (options.hover) {
+    control.classList.add("is-hovering");
+    return;
+  }
+  if (Number.isFinite(previousX) && Number.isFinite(previousW)) {
+    const trailX = Math.min(previousX, next.x);
+    const trailRight = Math.max(previousX + previousW, next.x + next.w);
+    control.style.setProperty("--txt-scale-trail-x", `${trailX}px`);
+    control.style.setProperty("--txt-scale-trail-y", `${next.y}px`);
+    control.style.setProperty("--txt-scale-trail-w", `${trailRight - trailX}px`);
+    control.style.setProperty("--txt-scale-trail-h", `${next.h}px`);
+    control.classList.remove("is-moving");
+    requestAnimationFrame(() => {
+      control.classList.add("is-moving");
+      clearTimeout(control._txtScaleTabTimer);
+      control._txtScaleTabTimer = setTimeout(() => control.classList.remove("is-moving"), 340);
+    });
+  }
+}
+
+function clearTxtScaleTabHover() {
+  document.querySelector(".txt-import-page .segmented-control")?.classList.remove("is-hovering");
 }
 
 function syncReviewSideTabIndicator(buttonOrPanel, options = {}) {
@@ -995,10 +879,6 @@ function updateFileSelectionUi() {
     : "Choose a data file to continue.";
 }
 
-function recordFormVisible() {
-  return !$("recordForm").classList.contains("hidden");
-}
-
 function toggleRecordForm(visible) {
   setHidden("recordForm", !visible);
   $("openRecordFormBtn").textContent = visible ? "Record Form Open" : "Prepare Save";
@@ -1019,36 +899,11 @@ function renderAssistantMessages() {
     </div>
   `).join("");
   setHtmlIfPresent("assistantMessages", html);
-  setHtmlIfPresent("reviewAssistantMessages", html);
 }
 
 function resetAssistantConversation() {
   state.assistantMessages = [];
   renderAssistantMessages();
-}
-
-function buildMValuesString() {
-  const start = parseFiniteText("mScanStart", "exponent diagnostic start");
-  const end = parseFiniteText("mScanEnd", "exponent diagnostic end");
-  const step = parseFiniteText("mScanStep", "exponent diagnostic step");
-  if (step <= 0) {
-    throw new Error("Exponent diagnostic step must be positive.");
-  }
-  if (end < start) {
-    throw new Error("Exponent diagnostic end must be greater than or equal to start.");
-  }
-
-  const values = [];
-  for (let value = start; value <= end + step * 1e-6; value += step) {
-    values.push(Number(value.toFixed(6)));
-    if (values.length > 200) {
-      throw new Error("Exponent diagnostic produced too many candidates. Increase the step size.");
-    }
-  }
-  if (!values.length) {
-    throw new Error("Exponent diagnostic range produced no candidate values.");
-  }
-  return values.join(", ");
 }
 
 function wheelFactor(event) {
@@ -1140,10 +995,6 @@ function currentRangeDetails() {
   const details = rangeFromFields("currentColumn", "currentStartRow", "currentEndRow", "Current");
   if (!details) return { range: "", startRow: null, endRow: null, count: 0 };
   return details;
-}
-
-function currentRangeFromFields() {
-  return currentRangeDetails().range;
 }
 
 function voltageRangeFromFields(current) {

@@ -8,7 +8,13 @@
 /* UI pass 55: Accepted Fit unified save surface */
 
 .save-page {
+  position: fixed;
+  inset: 0;
   z-index: 110;
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  overflow: hidden;
   padding: clamp(16px, 3vw, 34px);
   background: #04070b;
   color: #f2fbff;
@@ -46,6 +52,10 @@
 }
 
 .save-page .save-glass {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
   background:
     radial-gradient(ellipse at 52% 42%, rgba(120, 242, 229, 0.035), transparent 32%),
     rgba(4, 7, 11, 0.62);
@@ -54,6 +64,10 @@
 }
 
 .save-page .save-modal {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   width: min(1080px, calc(100vw - 44px));
   max-height: min(90vh, 790px);
   border: 0;
@@ -134,6 +148,8 @@
 }
 
 .save-page .save-modal-body {
+  min-height: 0;
+  display: grid;
   grid-template-columns: minmax(310px, 370px) minmax(380px, 1fr);
   align-items: start;
   gap: 14px;
@@ -689,6 +705,10 @@
 }
 
 .save-page .save-glass {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
   background:
     radial-gradient(ellipse at 44% 38%, rgba(120, 242, 229, 0.055), transparent 34%),
     radial-gradient(ellipse at 60% 52%, rgba(216, 196, 255, 0.032), transparent 32%),
@@ -698,6 +718,10 @@
 }
 
 .save-page .save-modal {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   width: min(920px, calc(100vw - 48px));
   max-height: min(88vh, 736px);
   border: 0;
@@ -724,6 +748,8 @@
 }
 
 .save-page .save-modal-body {
+  min-height: 0;
+  display: grid;
   grid-template-columns: minmax(390px, 1fr) 306px;
   gap: 13px;
   padding: 11px 16px 14px;
@@ -948,6 +974,10 @@
 }
 
 .save-page .save-glass {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
   background:
     radial-gradient(ellipse at 50% 48%, rgba(120, 242, 229, 0.04), transparent 38%),
     rgba(4, 7, 11, 0.44) !important;
@@ -956,6 +986,10 @@
 }
 
 .save-page .save-modal {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   width: min(760px, calc(100vw - 38px)) !important;
   max-height: min(91vh, 760px);
   border: 0 !important;
@@ -994,11 +1028,6 @@
   border: 0;
   background: transparent;
   box-shadow: none;
-}
-
-.save-page .save-modal-header .flow-motion-control {
-  grid-column: 2;
-  justify-self: center;
 }
 
 .save-page .save-modal-header .flow-nav-actions {
@@ -1462,8 +1491,7 @@
       grid-template-columns: 1fr;
     }
 
-  .save-page .save-modal-header .flow-motion-control,
-    .save-page .save-modal-header .flow-nav-actions {
+  .save-page .save-modal-header .flow-nav-actions {
       grid-column: 1;
       justify-self: center;
     }
@@ -1712,6 +1740,10 @@
 }
 
 .save-page .save-modal {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   width: min(680px, calc(100vw - 38px)) !important;
 }
 
@@ -1832,6 +1864,10 @@
 }
 
 .save-page .save-modal {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   width: min(760px, calc(100vw - 38px)) !important;
 }
 
@@ -2237,6 +2273,10 @@
 /* Final direct device stack: keep structure visible, never as the old click-to-open square. */
 
 #savePage.save-page .save-modal {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   width: min(860px, calc(100vw - 40px)) !important;
   min-height: min(640px, calc(100vh - 40px));
   max-height: min(92vh, 760px);

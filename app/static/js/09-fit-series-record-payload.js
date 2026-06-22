@@ -261,19 +261,42 @@ function agingDaysValue() {
   return Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
 }
 
+function optionalTextValue(id) {
+  return String($(id)?.value || "").trim();
+}
+
+function currentTrainingContextPayload() {
+  const deviceArea = Number(optionalTextValue("saveDeviceArea"));
+  const failureTags = Array.from(document.querySelectorAll("[data-save-failure-tag]:checked"))
+    .map((item) => item.dataset.saveFailureTag)
+    .filter(Boolean);
+  return {
+    device_area_mm2: Number.isFinite(deviceArea) && deviceArea > 0 ? deviceArea : null,
+    batch_tag: optionalTextValue("saveBatchTag"),
+    failure_tags: failureTags,
+    model_feedback: optionalTextValue("saveModelFeedback") || "uncertain",
+    process_note: optionalTextValue("saveProcessNote"),
+  };
+}
+
 function currentSampleContextPayload() {
   const stack = deviceStackPayload();
   const agingDays = agingDaysValue();
+  const trainingContext = currentTrainingContextPayload();
+  const processParts = [];
+  if (agingDays) processParts.push(`aging ${agingDays} day(s)`);
+  if (trainingContext.process_note) processParts.push(trainingContext.process_note);
   return {
     sample_id: $("sampleId").value.trim(),
-    batch: $("sampleBatch").value.trim(),
+    batch: trainingContext.batch_tag || $("sampleBatch").value.trim(),
     role: "unknown",
     structure: deviceStackText(stack),
-    process: agingDays ? `aging ${agingDays} day(s)` : "",
+    process: processParts.join(" | "),
     expected_outcome: agingDays ? "aging_test" : "",
     comparison_group: $("comparisonGroup").value.trim(),
     device_stack: stack,
     aging_days: agingDays,
+    training_context: trainingContext,
   };
 }
 
@@ -288,10 +311,13 @@ function currentLabelPayload() {
   const member = normalizedSaveMemberName();
   const leakage = $("saveLeakageSituation")?.value || "";
   const modelSituation = $("saveModelSituation")?.value || "";
+  const trainingContext = currentTrainingContextPayload();
   const notes = [];
   if (member) notes.push(`Member: ${member}`);
   if (leakage) notes.push(`Leakage: ${leakage}`);
   if (modelSituation) notes.push(`Model: ${modelSituation}`);
+  if (trainingContext.model_feedback && trainingContext.model_feedback !== "uncertain") notes.push(`Model feedback: ${trainingContext.model_feedback}`);
+  if (trainingContext.failure_tags.length) notes.push(`Failure tags: ${trainingContext.failure_tags.join(", ")}`);
   if (customHypothesis) notes.push(`Self label: ${customHypothesis}`);
   return {
     accepted: $("labelAccepted").checked,
@@ -383,9 +409,13 @@ function fitDeltaPayload() {
 
 function trainingSummaryPayload() {
   const delta = fitDeltaPayload();
+  const trainingContext = currentTrainingContextPayload();
   return {
     device_stack: deviceStackPayload(),
     aging_days: agingDaysValue(),
+    training_context: trainingContext,
+    failure_tags: trainingContext.failure_tags,
+    model_feedback: trainingContext.model_feedback,
     manual_adjusted: state.manualHistory.length > 0,
     manual_checkpoint_count: state.manualHistory.length,
     dominant_parameter_changes: delta.dominant_changes,
@@ -442,20 +472,6 @@ function validateRecordPayloadInputs() {
   }
 }
 
-function buildRecommendationPayload() {
-  const result = currentDisplayResult();
-  if (!result || !result.fit) {
-    throw new Error("Run or evaluate a fit before requesting recommendations.");
-  }
-  return {
-    data_selection: currentDataSelectionPayload(),
-    sample_context: currentSampleContextPayload(),
-    analysis_settings: currentAnalysisSettingsPayload(),
-    manual_parameters: manualParamValues(),
-    labels: currentLabelPayload(),
-    result,
-  };
-}
 
 function buildAssistantPayload(question) {
   const result = currentDisplayResult();

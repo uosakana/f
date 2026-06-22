@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Dark Current Fitting Workbench</title>
-    <link rel="stylesheet" href="/static/styles.css?v=20260616-manual-save-polish-02" />
+    <link rel="stylesheet" href="/static/styles.css?v=20260620-save-edit-01" />
   </head>
   <body>
     <input id="fileInput" class="visually-hidden-file" type="file" accept=".xlsx,.xls,.csv" />
@@ -364,27 +364,29 @@
             <div id="txtDiagnosticsList" class="txt-diagnostics-list">No diagnostics yet.</div>
           </section>
         </main>
-        <aside class="txt-block-panel glass-panel">
-          <div class="txt-block-panel-head">
-            <div>
-              <strong>Blocks</strong>
-              <span id="txtBlockCount">0 parsed</span>
+        <div class="txt-block-column">
+          <aside class="txt-block-panel glass-panel">
+            <div class="txt-block-panel-head">
+              <div>
+                <strong>Blocks</strong>
+                <span id="txtBlockCount">0 parsed</span>
+              </div>
             </div>
-            <div class="txt-block-actions">
-              <button id="txtUseSelectedBtn" class="primary-pill" type="button">Use Block</button>
-              <button id="txtClearSelectionBtn" class="icon-round" type="button">
-                <svg class="data-action-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M7 7l10 10" />
-                  <path d="M17 7 7 17" />
-                </svg>
-                <span>Clear</span>
-              </button>
+            <div id="txtBlockList" class="txt-block-list">
+              <div class="preview-empty">No txt blocks parsed.</div>
             </div>
+          </aside>
+          <div class="txt-block-actions">
+            <button id="txtUseSelectedBtn" class="primary-pill" type="button">Use Block</button>
+            <button id="txtClearSelectionBtn" class="icon-round" type="button">
+              <svg class="data-action-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M7 7l10 10" />
+                <path d="M17 7 7 17" />
+              </svg>
+              <span>Clear</span>
+            </button>
           </div>
-          <div id="txtBlockList" class="txt-block-list">
-            <div class="preview-empty">No txt blocks parsed.</div>
-          </div>
-        </aside>
+        </div>
       </div>
     </section>
 
@@ -540,7 +542,6 @@
                   </div>
                 </div>
               </div>
-              <div class="review-notes" id="reviewNotes">No diagnostics yet.</div>
             </div>
           </section>
           <aside class="review-side">
@@ -594,19 +595,9 @@
                     <div><span>Policy</span><strong>--</strong></div>
                   </div>
                 </div>
-                <div id="reviewModelCard" class="review-model-card">
-                  <div class="review-model-head">
-                    <span>Model comparison</span>
-                    <strong id="reviewModelStatus">--</strong>
-                  </div>
-                  <div id="reviewModelList" class="review-model-list">
-                    <div class="review-model-empty">No model comparison was run.</div>
-                  </div>
-                </div>
               </section>
               <section class="review-side-panel hidden" data-review-panel-content="decision">
                 <div class="review-decision-card">
-                  <span>Decision</span>
                   <strong>Accept this fit?</strong>
                   <small>Save a structured record, export a fitpack, or continue manual tuning.</small>
                 </div>
@@ -652,12 +643,10 @@
                 <span>Adjustment timeline</span>
                 <div class="manual-history-actions">
                   <button id="manualAddCheckpointBtn" class="secondary" type="button" aria-label="Add checkpoint">+</button>
-                  <button id="manualClearHistoryBtn" class="secondary" type="button" aria-label="Clear checkpoints">x</button>
+                  <button id="manualClearHistoryBtn" class="secondary" type="button" aria-label="Clear checkpoints">×</button>
                 </div>
               </div>
-              <div id="manualHistoryList" class="manual-history-list">
-                <div class="manual-history-empty">No manual checkpoints yet.</div>
-              </div>
+              <div id="manualHistoryList" class="manual-history-list"></div>
             </div>
           </section>
           <aside class="manual-controls">
@@ -718,6 +707,16 @@
               <input id="saveDeviceChecked" type="checkbox" />
               <span>Structure checked</span>
             </label>
+            <div id="deviceLayerEditor" class="device-layer-editor hidden">
+              <div class="device-editor-head">
+                <strong id="deviceEditorTitle">Layer</strong>
+                <span id="deviceEditorRole">material</span>
+                <button id="deviceEditorCloseBtn" class="secondary" type="button">Close</button>
+              </div>
+              <label class="field compact-field"><span>Name</span><input id="deviceEditName" /></label>
+              <label class="field compact-field"><span>Thickness nm</span><input id="deviceEditThickness" inputmode="decimal" /></label>
+              <label class="field compact-field"><span>Absorption peak nm</span><input id="deviceEditAbsorption" inputmode="decimal" placeholder="Optional" /></label>
+            </div>
           </section>
           <section class="save-form-grid">
             <div class="save-form-module">
@@ -774,19 +773,48 @@
                   <option value="other">Other</option>
                 </select>
               </label>
+              <details class="save-training-context">
+                <summary>
+                  <span>Training context</span>
+                  <small>Optional ML signals</small>
+                </summary>
+                <div class="save-training-grid">
+                  <label class="field compact-field">
+                    <span>Device area</span>
+                    <input id="saveDeviceArea" inputmode="decimal" placeholder="mm2" />
+                  </label>
+                  <label class="field compact-field">
+                    <span>Batch tag</span>
+                    <input id="saveBatchTag" autocomplete="off" placeholder="batch / recipe" />
+                  </label>
+                  <label class="field compact-field">
+                    <span>Model feedback</span>
+                    <select id="saveModelFeedback">
+                      <option value="uncertain">Uncertain</option>
+                      <option value="model_correct">Model correct</option>
+                      <option value="model_wrong">Model wrong</option>
+                      <option value="diagnostic_useful">Diagnostic useful</option>
+                      <option value="manual_override">Manual override</option>
+                    </select>
+                  </label>
+                  <label class="field compact-field save-training-note">
+                    <span>Process note</span>
+                    <input id="saveProcessNote" autocomplete="off" placeholder="ligand / anneal / storage / measurement" />
+                  </label>
+                  <div class="save-training-tags" aria-label="Failure tags">
+                    <label><input type="checkbox" data-save-failure-tag="shunt" /> <span>Shunt</span></label>
+                    <label><input type="checkbox" data-save-failure-tag="contact" /> <span>Contact</span></label>
+                    <label><input type="checkbox" data-save-failure-tag="noise" /> <span>Noise</span></label>
+                    <label><input type="checkbox" data-save-failure-tag="hysteresis" /> <span>Hysteresis</span></label>
+                    <label><input type="checkbox" data-save-failure-tag="outlier" /> <span>Outlier</span></label>
+                    <label><input type="checkbox" data-save-failure-tag="unstable" /> <span>Unstable</span></label>
+                  </div>
+                </div>
+              </details>
             </div>
           </section>
         </div>
-        <div id="deviceLayerEditor" class="device-layer-editor hidden">
-          <div class="device-editor-head">
-            <strong id="deviceEditorTitle">Layer</strong>
-            <span id="deviceEditorRole">material</span>
-            <button id="deviceEditorCloseBtn" class="secondary" type="button">Close</button>
-          </div>
-          <label class="field compact-field"><span>Name</span><input id="deviceEditName" /></label>
-          <label class="field compact-field"><span>Thickness nm</span><input id="deviceEditThickness" inputmode="decimal" /></label>
-          <label class="field compact-field"><span>Absorption peak nm</span><input id="deviceEditAbsorption" inputmode="decimal" placeholder="Optional" /></label>
-        </div>
+
         <footer class="save-modal-footer">
           <div id="savePageStatus" class="meta compact-meta">No record saved.</div>
           <div class="record-actions">
@@ -1418,24 +1446,24 @@
       </section>
     </div>
     <div id="chartTooltip" class="chart-tooltip hidden"></div>
-    <script src="/static/app.js?v=20260616-manual-save-polish-02"></script>
-    <script src="/static/js/01-state-contract.js?v=20260616-manual-save-polish-02"></script>
-    <script src="/static/js/02-result-state.js?v=20260616-manual-save-polish-02"></script>
-    <script src="/static/js/03-param-controls.js?v=20260616-manual-save-polish-02"></script>
-    <script src="/static/js/04-dom-contract.js?v=20260616-manual-save-polish-02"></script>
-    <script src="/static/js/05-home-effects.js?v=20260616-manual-save-polish-02"></script>
-    <script src="/static/js/06-format-navigation.js?v=20260616-manual-save-polish-02"></script>
-    <script src="/static/js/07-params-manual-capability.js?v=20260616-manual-save-polish-02"></script>
-    <script src="/static/js/08-backend-requests.js?v=20260616-manual-save-polish-02"></script>
-    <script src="/static/js/09-fit-series-record-payload.js?v=20260616-manual-save-polish-02"></script>
-    <script src="/static/js/10-records-exports-fitpack.js?v=20260616-manual-save-polish-02"></script>
-    <script src="/static/js/11-txt-import.js?v=20260616-manual-save-polish-02"></script>
-    <script src="/static/js/12-data-picker.js?v=20260616-manual-save-polish-02"></script>
-    <script src="/static/js/13-fit-execution.js?v=20260616-manual-save-polish-02"></script>
-    <script src="/static/js/14-result-rendering.js?v=20260616-manual-save-polish-02"></script>
-    <script src="/static/js/15-save-device.js?v=20260616-manual-save-polish-02"></script>
-    <script src="/static/js/16-diagnostics-assistant.js?v=20260616-manual-save-polish-02"></script>
-    <script src="/static/js/17-charts-redraw.js?v=20260616-manual-save-polish-02"></script>
-    <script src="/static/js/18-events-bootstrap.js?v=20260616-manual-save-polish-02"></script>
+    <script src="/static/app.js?v=20260620-save-edit-01"></script>
+    <script src="/static/js/01-state-contract.js?v=20260620-save-edit-01"></script>
+    <script src="/static/js/02-result-state.js?v=20260620-save-edit-01"></script>
+    <script src="/static/js/03-param-controls.js?v=20260620-save-edit-01"></script>
+    <script src="/static/js/04-dom-contract.js?v=20260620-save-edit-01"></script>
+    <script src="/static/js/05-home-effects.js?v=20260620-save-edit-01"></script>
+    <script src="/static/js/06-format-navigation.js?v=20260620-save-edit-01"></script>
+    <script src="/static/js/07-params-manual-capability.js?v=20260620-save-edit-01"></script>
+    <script src="/static/js/08-backend-requests.js?v=20260620-save-edit-01"></script>
+    <script src="/static/js/09-fit-series-record-payload.js?v=20260620-save-edit-01"></script>
+    <script src="/static/js/10-records-exports-fitpack.js?v=20260620-save-edit-01"></script>
+    <script src="/static/js/11-txt-import.js?v=20260620-save-edit-01"></script>
+    <script src="/static/js/12-data-picker.js?v=20260620-save-edit-01"></script>
+    <script src="/static/js/13-fit-execution.js?v=20260620-save-edit-01"></script>
+    <script src="/static/js/14-result-rendering.js?v=20260620-save-edit-01"></script>
+    <script src="/static/js/15-save-device.js?v=20260620-save-edit-01"></script>
+    <script src="/static/js/16-diagnostics-assistant.js?v=20260620-save-edit-01"></script>
+    <script src="/static/js/17-charts-redraw.js?v=20260620-save-edit-01"></script>
+    <script src="/static/js/18-events-bootstrap.js?v=20260620-save-edit-01"></script>
   </body>
 </html>
