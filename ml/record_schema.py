@@ -300,6 +300,10 @@ def normalize_sample_context(raw: dict[str, Any] | None) -> dict[str, Any]:
                 "name": _clean_text(layer.get("name"), max_len=120),
                 "thickness_nm": _clean_text(layer.get("thickness_nm"), max_len=80),
                 "absorption_peak_nm": _clean_text(layer.get("absorption_peak_nm"), max_len=80),
+                "relative_permittivity": _clean_text(layer.get("relative_permittivity"), max_len=80),
+                "mobility_cm2_v_s": _clean_text(layer.get("mobility_cm2_v_s"), max_len=80),
+                "trap_density_cm3": _clean_text(layer.get("trap_density_cm3"), max_len=80),
+                "barrier_ev": _clean_text(layer.get("barrier_ev"), max_len=80),
             }
             for idx, layer in enumerate(device_stack)
             if isinstance(layer, dict) and _clean_text(layer.get("name"), max_len=120)

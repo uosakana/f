@@ -259,17 +259,25 @@ function reviewCandidatePool(result) {
     const existingIndex = seen.get(key);
     if (existingIndex !== undefined) {
       const existing = merged[existingIndex];
+      const championRoles = Array.from(new Set([
+        ...(existing.super_champion_roles || []),
+        ...(candidate.super_champion_roles || []),
+      ]));
       if (candidateSeriesScore(candidate, result) > candidateSeriesScore(existing, result)) {
         merged[existingIndex] = {
           ...candidate,
           rank: candidate.rank || existing.rank,
+          super_champion_roles: championRoles,
         };
+      } else if (championRoles.length) {
+        existing.super_champion_roles = championRoles;
       }
       return;
     }
     seen.set(key, merged.length);
     merged.push(candidate);
   };
+  Object.values(result?.super_champions || {}).forEach((entry) => add(entry?.candidate));
   (result?.candidates || []).forEach(add);
   (result?.post_fit_models || []).map(postFitRowToReviewCandidate).forEach((candidate) => {
     const displaySeries = candidateSeriesForDisplay(candidate, result);
@@ -345,6 +353,11 @@ function candidateStatusBadges(candidate, active = false, baseResult = currentDi
   if (active) badges.push({ text: "Current", className: "current" });
   if (candidateCanView(candidate, baseResult)) badges.push({ text: "Viewable", className: "viewable" });
   else badges.push({ text: "Summary only", className: "summary" });
+  const championRoles = candidate?.super_champion_roles || [];
+  if (championRoles.includes("best_fit")) badges.push({ text: "Best fit", className: "primary" });
+  if (championRoles.includes("best_physical")) badges.push({ text: "Physical", className: "physical" });
+  if (championRoles.includes("best_stable")) badges.push({ text: "Stable", className: "viewable" });
+  if (championRoles.includes("best_diagnostic")) badges.push({ text: "Best diagnostic", className: "diagnostic" });
   if (candidate?.promotable) badges.push({ text: "Promotable", className: "promotable" });
   if (candidate?.diagnostic_only) badges.push({ text: "Diagnostic only", className: "diagnostic" });
   return badges;

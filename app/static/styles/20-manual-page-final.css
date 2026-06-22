@@ -545,3 +545,164 @@
   min-height: 106px;
   padding: 2px 0 8px;
 }
+/* Migrated from shared pass 56/58: Manual nav and compact actions ownership. */
+#manualPage.manual-page .flow-nav-button {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(226, 246, 241, 0.9));
+  color: #081116;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.5),
+    0 10px 26px rgba(91, 214, 196, 0.12);
+}
+
+#manualPage.manual-page .flow-nav-button:hover:not(:disabled),
+#manualPage.manual-page .flow-nav-button:focus-visible {
+  background: linear-gradient(180deg, #ffffff, #e9faf6);
+  color: #061014;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.62),
+    0 12px 30px rgba(91, 214, 196, 0.17);
+  transform: translateY(-1px);
+}
+
+#manualPage.manual-page .manual-bottom-actions #manualAcceptBtn,
+#manualPage.manual-page #manualAcceptBtn {
+  width: 112px;
+  min-width: 112px;
+  justify-self: end;
+}
+
+#manualPage.manual-page .manual-history-actions #manualAddCheckpointBtn,
+#manualPage.manual-page .manual-history-actions #manualClearHistoryBtn {
+  width: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 999px;
+  font-size: 15px;
+  line-height: 1;
+}
+
+#manualPage.manual-page .manual-history-actions #manualClearHistoryBtn {
+  color: rgba(232, 244, 252, 0.56);
+  background: rgba(7, 12, 18, 0.28);
+}
+
+@media (max-width: 560px) {
+  #manualPage.manual-page #manualAcceptBtn {
+    width: 108px;
+    min-width: 108px;
+  }
+}
+/* Manual cleanup parity restore: own legacy layout and primary accept button. */
+#manualPage.manual-page .manual-layout {
+  background: transparent !important;
+}
+
+#manualPage.manual-page .manual-grid {
+  background: transparent !important;
+}
+
+#manualPage.manual-page #manualAcceptBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 18px;
+  border: 0 !important;
+  border-radius: 999px !important;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(226, 246, 241, 0.92)) !important;
+  color: #081116 !important;
+  font-family: var(--font-ui), "Inter", "TASA Orbiter", "Microsoft YaHei", "PingFang SC", Arial, sans-serif;
+  font-size: 12px;
+  font-weight: 430;
+  letter-spacing: 0;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.62),
+    0 8px 20px rgba(0, 0, 0, 0.11) !important;
+  transform: none;
+}
+
+#manualPage.manual-page #manualAcceptBtn:hover:not(:disabled),
+#manualPage.manual-page #manualAcceptBtn:focus-visible {
+  background: linear-gradient(180deg, #ffffff, #e9faf6) !important;
+  color: #061014 !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.66),
+    0 12px 30px rgba(91, 214, 196, 0.16) !important;
+  transform: translateY(-1px);
+}
+/* Manual cleanup parity restore: typography and checkpoint cards. */
+#manualPage.manual-page,
+#manualPage.manual-page button,
+#manualPage.manual-page input,
+#manualPage.manual-page select,
+#manualPage.manual-page textarea {
+  font-family: var(--font-ui), "Inter", "TASA Orbiter", "Microsoft YaHei", "PingFang SC", Arial, sans-serif !important;
+  letter-spacing: 0;
+}
+
+#manualPage.manual-page .data-picker-step {
+  display: none !important;
+}
+
+#manualPage.manual-page .manual-history-item {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.018), rgba(255, 255, 255, 0.004)),
+    rgba(8, 15, 22, 0.42) !important;
+  color: rgba(242, 251, 255, 0.9) !important;
+  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.045) !important;
+}
+
+#manualPage.manual-page .manual-history-item:hover {
+  background:
+    linear-gradient(180deg, rgba(127, 214, 255, 0.026), rgba(255, 255, 255, 0.006)),
+    rgba(8, 15, 22, 0.58) !important;
+  box-shadow: inset 0 0 0 1px rgba(120, 242, 229, 0.07) !important;
+}
+
+#manualPage.manual-page .manual-history-item.active {
+  background:
+    linear-gradient(135deg, rgba(120, 242, 229, 0.052), rgba(127, 214, 255, 0.016)),
+    rgba(8, 15, 22, 0.64) !important;
+  box-shadow: inset 0 0 0 1px rgba(120, 242, 229, 0.1) !important;
+}
+
+#manualPage.manual-page .manual-history-item strong {
+  color: rgba(242, 251, 255, 0.94) !important;
+  font-weight: 480 !important;
+}
+
+#manualPage.manual-page .manual-history-item span:not(.manual-history-star),
+#manualPage.manual-page .manual-history-empty {
+  color: rgba(217, 231, 241, 0.54) !important;
+}
+
+#manualPage.manual-page .manual-history-param-row em {
+  border: 0 !important;
+  background: rgba(3, 7, 12, 0.28) !important;
+  color: rgba(217, 231, 241, 0.54) !important;
+  box-shadow: none !important;
+}
+
+#manualPage.manual-page .manual-history-actions #manualClearHistoryBtn {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(226, 246, 241, 0.9)) !important;
+  color: #081116 !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.5),
+    0 8px 18px rgba(0, 0, 0, 0.08) !important;
+}
+
+#manualPage.manual-page #manualAcceptBtn::after {
+  content: none !important;
+  display: none !important;
+}

@@ -964,15 +964,7 @@
   padding: 0 18px;
   font-weight: 520;
 }
-
-.save-confetti-canvas {
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
-  pointer-events: none;
-}
-
-@keyframes saveLayerIn {
+`r`n@keyframes saveLayerIn {
   from {
     opacity: 0;
     transform: translateY(10px) scale(0.96);

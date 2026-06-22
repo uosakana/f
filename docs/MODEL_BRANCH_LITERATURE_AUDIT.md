@@ -63,6 +63,25 @@ J(V) = (V - U) / Rs
 | `reverse_trap_saturation` | Baseline + `-A_trap*x*exp(-C_trap*x)`, `x=max(-U,0)` | None | Should be renamed/replaced | Replace with sourced TAT/trap model or label empirical rollover residual |
 | `high_forward_power` | Baseline + `A_hf*max(U - Vt_hf,0)^2` | None | Diagnostic only unless SCLC metadata exists | Add SCLC/power-law source and thickness/permittivity/mobility gate |
 
+## Super Overdrive Boundary Policy
+
+Super Overdrive expands the optimizer candidate space and profiling grid so the
+run can surface the lowest-error viewable champion. This is a search policy, not
+a change in physical interpretation.
+
+- `clean_double_diode` may profile a wider bounded recombination/diffusion
+  ideality grid around the fixed `n_rec=2` and `n_diff=1` anchor. Profiled n
+  values remain diagnostic unless supported by independent semilog slope
+  evidence.
+- Legacy mixed double-diode branches and extended residual branches are allowed
+  to compete for lowest numerical error, but they do not become physical models
+  because they win the mean-error ranking.
+- `reverse_field_assisted`, `reverse_trap_saturation`, and
+  `high_forward_power` remain diagnostic unless direct formula sources and
+  required device metadata are present.
+- CQD heterointerface S20/S25 remains the only branch in this set with direct
+  formula support in code, but it is still metadata-gated for physical claims.
+
 ## Priors That Are Not Formula Validation
 
 `docs/LITERATURE_PRIORS_PBS_CQD_NORMAL_PD.md` contains Fang 2025

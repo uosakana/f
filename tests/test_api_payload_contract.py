@@ -158,6 +158,62 @@ class ApiPayloadContractTest(unittest.TestCase):
         self.assertIn("recombination", candidate["series"])
         self.assertIn("diffusion", candidate["series"])
 
+    def test_analysis_payload_marks_super_champions(self) -> None:
+        config = load_config()
+        voltage = np.linspace(-0.3, 0.3, 21)
+        params = np.array([1e-9, 800.0, 5e7, 2e-8], dtype=float)
+        current = diode_model(voltage, params, config)
+        fit = evaluate_params(voltage, current, params, config, params_meta_from_values(params))
+        fit.stats = {"mean": 18.0, "max": 45.0, "included_points": int(voltage.size)}
+        analysis = AnalysisResult(
+            fit=fit,
+            post_fit_models=[
+                {
+                    "name": "clean_double_diode",
+                    "status": "ok",
+                    "params": np.array([1e-9, 2e-9, 800.0, 5e7], dtype=float),
+                    "param_names": ["Jr", "Jd", "Rs", "Rsh"],
+                    "stats": {"mean": 1.1, "max": 7.5, "included_points": int(voltage.size)},
+                    "diagnostics": {
+                        "model_stage": "M4",
+                        "selected_for_replacement": False,
+                        "publication_confidence": "first_stage_physical_candidate",
+                        "fixed_ideality": {"recombination": 2.0, "diffusion": 1.0},
+                    },
+                    "series": {
+                        "voltage": voltage,
+                        "measured": current,
+                        "fitted": current,
+                        "diode": current,
+                        "ohmic": np.zeros_like(current),
+                        "nonohmic": np.zeros_like(current),
+                        "relative_error": np.zeros_like(current),
+                        "recombination": current,
+                        "diffusion": np.zeros_like(current),
+                    },
+                },
+                {
+                    "name": "reverse_trap_saturation",
+                    "status": "ok",
+                    "params": np.array([1e-9, 800.0, 5e7, 2e-8, 1e-8, 2.0], dtype=float),
+                    "param_names": ["J0", "Rs", "Rsh", "k", "A_trap", "C_trap"],
+                    "stats": {"mean": 2.0, "max": 6.0, "included_points": int(voltage.size)},
+                    "diagnostics": {"selected_for_replacement": False, "publication_confidence": "diagnostic_only"},
+                    "series": {"voltage": voltage, "measured": current, "fitted": current},
+                },
+            ],
+        )
+
+        payload = analysis_payload(_dataset(voltage, current), analysis)
+
+        champions = payload["super_champions"]
+        self.assertEqual(champions["best_fit"]["label"], "clean_double_diode")
+        self.assertEqual(champions["best_physical"]["label"], "clean_double_diode")
+        self.assertTrue(champions["best_fit"]["viewable"])
+        self.assertIn("best_fit", champions["best_fit"]["candidate"]["super_champion_roles"])
+        self.assertIn("best_physical", champions["best_physical"]["candidate"]["super_champion_roles"])
+        self.assertEqual(champions["best_diagnostic"]["label"], "clean_double_diode")
+
     def test_post_fit_payload_disables_manual_evaluate(self) -> None:
         config = load_config()
         voltage = np.linspace(-0.3, 0.3, 21)

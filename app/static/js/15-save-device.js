@@ -335,11 +335,15 @@ function renderDeviceLayerEditor() {
   }
   editor.classList.remove("hidden");
   editor.classList.add("is-open");
-  setTextIfPresent("deviceEditorTitle", layer.name || "Layer");
-  setTextIfPresent("deviceEditorRole", layer.role || "modifier");
   $("deviceEditName").value = layer.name || "";
   $("deviceEditThickness").value = layer.thickness_nm || "";
   $("deviceEditAbsorption").value = layer.absorption_peak_nm || "";
+  if ($("deviceEditPermittivity")) $("deviceEditPermittivity").value = layer.relative_permittivity || "";
+  if ($("deviceEditMobility")) $("deviceEditMobility").value = layer.mobility_cm2_v_s || "";
+  if ($("deviceEditTrapDensity")) $("deviceEditTrapDensity").value = layer.trap_density_cm3 || "";
+  if ($("deviceEditBarrierEv")) $("deviceEditBarrierEv").value = layer.barrier_ev || "";
+  const deleteButton = $("deviceDeleteLayerBtn");
+  if (deleteButton) deleteButton.disabled = state.deviceLayers.length <= 1;
 }
 
 function selectDeviceLayer(id) {
@@ -363,7 +367,6 @@ function updateSelectedDeviceLayer(field, value) {
   layer[field] = value;
   markDeviceStructureDirty();
   if (field === "name") {
-    setTextIfPresent("deviceEditorTitle", value || "Layer");
     const button = Array.from(document.querySelectorAll("[data-device-layer]"))
       .find((item) => item.dataset.deviceLayer === layer.id)
       ?.querySelector("span");
@@ -380,9 +383,26 @@ function addModifierLayer(afterIndex) {
     name: "Modifier",
     thickness_nm: "",
     absorption_peak_nm: "",
+    relative_permittivity: "",
+    mobility_cm2_v_s: "",
+    trap_density_cm3: "",
+    barrier_ev: "",
   });
   state.selectedDeviceLayerId = state.deviceLayers[index + 1].id;
   $("deviceStack")?.classList.add("is-editing");
+  markDeviceStructureDirty();
+  renderDeviceStack();
+  renderDeviceLayerEditor();
+}
+
+function deleteSelectedDeviceLayer() {
+  const id = state.selectedDeviceLayerId;
+  if (!id || state.deviceLayers.length <= 1) return;
+  const index = state.deviceLayers.findIndex((layer) => layer.id === id);
+  if (index < 0) return;
+  state.deviceLayers.splice(index, 1);
+  state.selectedDeviceLayerId = null;
+  $("deviceStack")?.classList.remove("is-editing");
   markDeviceStructureDirty();
   renderDeviceStack();
   renderDeviceLayerEditor();
@@ -503,67 +523,8 @@ async function saveAcceptedFromPage() {
   }
 }
 
-function launchSaveConfetti() {
-  const origin = { x: 0.5, y: 0.52 };
-  if (typeof window.confetti === "function") {
-    window.confetti({ particleCount: 90, spread: 62, origin });
-    return;
-  }
-
-  const canvas = document.createElement("canvas");
-  canvas.className = "save-confetti-canvas";
-  const context = canvas.getContext("2d");
-  if (!context) return;
-  const colors = ["#78f2e5", "#7fd6ff", "#d8c4ff", "#f5d28e", "#9ff7c8"];
-  const particles = Array.from({ length: 110 }, () => ({
-    x: window.innerWidth * origin.x + (Math.random() - 0.5) * 130,
-    y: window.innerHeight * origin.y + (Math.random() - 0.5) * 40,
-    vx: (Math.random() - 0.5) * 9,
-    vy: -Math.random() * 9 - 4,
-    size: Math.random() * 5 + 3,
-    rotation: Math.random() * Math.PI,
-    vr: (Math.random() - 0.5) * 0.26,
-    color: colors[Math.floor(Math.random() * colors.length)],
-    life: Math.random() * 26 + 54,
-  }));
-
-  function resize() {
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
-  }
-
-  function frame() {
-    context.clearRect(0, 0, canvas.width, canvas.height);
-    let alive = 0;
-    for (const particle of particles) {
-      if (particle.life <= 0) continue;
-      alive += 1;
-      particle.life -= 1;
-      particle.x += particle.vx;
-      particle.y += particle.vy;
-      particle.vy += 0.22;
-      particle.vx *= 0.985;
-      particle.rotation += particle.vr;
-      context.save();
-      context.translate(particle.x, particle.y);
-      context.rotate(particle.rotation);
-      context.globalAlpha = Math.max(0, Math.min(1, particle.life / 50));
-      context.fillStyle = particle.color;
-      context.fillRect(-particle.size / 2, -particle.size / 2, particle.size, particle.size * 0.64);
-      context.restore();
-    }
-    if (alive) requestAnimationFrame(frame);
-    else canvas.remove();
-  }
-
-  resize();
-  document.body.appendChild(canvas);
-  requestAnimationFrame(frame);
-}
-
 function showSaveSuccessAndReturnHome() {
   setHidden("saveSuccessOverlay", false);
-  launchSaveConfetti();
   window.setTimeout(() => {
     setHidden("saveSuccessOverlay", true);
     closeSavePage();

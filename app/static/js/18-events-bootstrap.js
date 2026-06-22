@@ -502,11 +502,13 @@ function bindSavePageEvents() {
     const stack = event.currentTarget;
     const button = event.target.closest("[data-insert-after]");
     if (button) {
+      event.stopPropagation();
       addModifierLayer(button.dataset.insertAfter);
       return;
     }
     const layer = event.target.closest("[data-device-layer]");
     if (layer) {
+      event.stopPropagation();
       selectDeviceLayer(layer.dataset.deviceLayer);
       return;
     }
@@ -515,6 +517,11 @@ function bindSavePageEvents() {
   onIfPresent("deviceEditName", "input", (event) => updateSelectedDeviceLayer("name", event.target.value));
   onIfPresent("deviceEditThickness", "input", (event) => updateSelectedDeviceLayer("thickness_nm", event.target.value));
   onIfPresent("deviceEditAbsorption", "input", (event) => updateSelectedDeviceLayer("absorption_peak_nm", event.target.value));
+  onIfPresent("deviceEditPermittivity", "input", (event) => updateSelectedDeviceLayer("relative_permittivity", event.target.value));
+  onIfPresent("deviceEditMobility", "input", (event) => updateSelectedDeviceLayer("mobility_cm2_v_s", event.target.value));
+  onIfPresent("deviceEditTrapDensity", "input", (event) => updateSelectedDeviceLayer("trap_density_cm3", event.target.value));
+  onIfPresent("deviceEditBarrierEv", "input", (event) => updateSelectedDeviceLayer("barrier_ev", event.target.value));
+  onIfPresent("deviceDeleteLayerBtn", "click", deleteSelectedDeviceLayer);
   onIfPresent("deviceEditorCloseBtn", "click", closeDeviceLayerEditor);
   if (!bindSavePageEvents.boundDeviceEditorOutsideClose) {
     document.addEventListener("click", (event) => {

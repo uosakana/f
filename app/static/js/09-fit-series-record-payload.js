@@ -249,6 +249,10 @@ function deviceStackPayload() {
     name: String(layer.name || "").trim(),
     thickness_nm: String(layer.thickness_nm || "").trim(),
     absorption_peak_nm: String(layer.absorption_peak_nm || "").trim(),
+    relative_permittivity: String(layer.relative_permittivity || "").trim(),
+    mobility_cm2_v_s: String(layer.mobility_cm2_v_s || "").trim(),
+    trap_density_cm3: String(layer.trap_density_cm3 || "").trim(),
+    barrier_ev: String(layer.barrier_ev || "").trim(),
   })).filter((layer) => layer.name);
 }
 

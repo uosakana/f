@@ -21,8 +21,25 @@ DD_UB = np.array([1e-5, 1e-5, 1e4, 1e10, 1e-5], dtype=float)
 DRD_PARAM_NAMES = ("Jr", "Jd", "Rs", "Rsh")
 DRD_LB = np.array([1e-14, 1e-14, 1e1, 1e5], dtype=float)
 DRD_UB = np.array([1e-4, 1e-4, 1e4, 1e11], dtype=float)
-DRD_RECOMBINATION_N_VALUES = (1.8, 2.0, 2.2)
-DRD_DIFFUSION_N_VALUES = (0.9, 1.0, 1.1)
+# Super Overdrive searches this grid as diagnostic profiling, not as a
+# literature-derived physical prior. Fixed n=2/n=1 remains the anchor.
+DRD_RECOMBINATION_N_VALUES = (1.6, 1.8, 2.0, 2.2, 2.4)
+DRD_DIFFUSION_N_VALUES = (0.8, 0.9, 1.0, 1.1, 1.2)
+
+POST_FIT_FIRST_STAGE_CANDIDATES = (
+    "clean_double_diode",
+    "cqd_heterointerface_s25",
+)
+POST_FIT_DIAGNOSTIC_CANDIDATES = (
+    "cqd_heterointerface_s20",
+    "perovskite_double_interface",
+    "constrained_double_diode",
+    "free_n2_double_diode",
+    "reverse_field_assisted",
+    "reverse_trap_saturation",
+    "high_forward_power",
+)
+POST_FIT_OVERDRIVE_CANDIDATES = (*POST_FIT_FIRST_STAGE_CANDIDATES, *POST_FIT_DIAGNOSTIC_CANDIDATES)
 
 CQD_HETERO_PARAM_NAMES = ("phi", "Vbi", "tau", "n0", "Rs_area")
 CQD_HETERO_LB = np.array([0.05, 0.35, 1e-9, 1e12, 1e-4], dtype=float)
@@ -1736,11 +1753,9 @@ def run_post_fit_models(
     model_results: list[dict[str, Any]] = [_base_reference_result(v, j, base_fit)]
 
     bad_base = _is_bad(base_fit.stats, config)
-    first_stage_specs = [
+    candidate_specs = [
         ("clean_double_diode", lambda: run_clean_double_diode_rescue(v, j, base_fit, config, verbose=verbose)),
         ("cqd_heterointerface_s25", lambda: _run_cqd_heterointerface_fit(v, j, base_fit, config, simplified=True)),
-    ]
-    diagnostic_specs = [
         ("cqd_heterointerface_s20", lambda: _run_cqd_heterointerface_fit(v, j, base_fit, config, simplified=False)),
         ("perovskite_double_interface", lambda: _run_dual_recombination_diffusion_fit(v, j, base_fit, config, variant="perovskite_double_interface")),
         ("constrained_double_diode", lambda: _run_double_diode_fit(v, j, base_fit, config, free_n2=False)),
@@ -1749,11 +1764,18 @@ def run_post_fit_models(
         ("reverse_trap_saturation", lambda: _run_extended_candidate("reverse_trap_saturation", v, j, base_fit, config)),
         ("high_forward_power", lambda: _run_extended_candidate("high_forward_power", v, j, base_fit, config)),
     ]
-    candidate_specs = [*first_stage_specs, *(diagnostic_specs if bad_base else [])]
+    candidate_names = tuple(name for name, _ in candidate_specs)
+    if candidate_names != POST_FIT_OVERDRIVE_CANDIDATES:
+        raise RuntimeError("Post-fit overdrive candidate list is out of sync.")
     if candidate_specs:
         for name, runner in candidate_specs:
             try:
-                model_results.append(runner())
+                result = runner()
+                diagnostics = result.setdefault("diagnostics", {})
+                diagnostics["super_overdrive"] = True
+                diagnostics["super_overdrive_scope"] = "complete_post_fit_candidate_space"
+                diagnostics["diagnostics_triggered_by_bad_base"] = bool(bad_base)
+                model_results.append(result)
             except Exception as exc:
                 model_results.append(
                     {
@@ -1766,7 +1788,13 @@ def run_post_fit_models(
                         "aic": None,
                         "bic": None,
                         "free_parameter_count": 0,
-                        "diagnostics": {"error": str(exc), "selected_for_replacement": False},
+                        "diagnostics": {
+                            "error": str(exc),
+                            "selected_for_replacement": False,
+                            "super_overdrive": True,
+                            "super_overdrive_scope": "complete_post_fit_candidate_space",
+                            "diagnostics_triggered_by_bad_base": bool(bad_base),
+                        },
                     }
                 )
 

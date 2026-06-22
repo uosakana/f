@@ -709,13 +709,17 @@
             </label>
             <div id="deviceLayerEditor" class="device-layer-editor hidden">
               <div class="device-editor-head">
-                <strong id="deviceEditorTitle">Layer</strong>
-                <span id="deviceEditorRole">material</span>
+                <span>Layer parameters</span>
                 <button id="deviceEditorCloseBtn" class="secondary" type="button">Close</button>
               </div>
-              <label class="field compact-field"><span>Name</span><input id="deviceEditName" /></label>
+              <label class="field compact-field"><span>Material name</span><input id="deviceEditName" /></label>
               <label class="field compact-field"><span>Thickness nm</span><input id="deviceEditThickness" inputmode="decimal" /></label>
               <label class="field compact-field"><span>Absorption peak nm</span><input id="deviceEditAbsorption" inputmode="decimal" placeholder="Optional" /></label>
+              <label class="field compact-field"><span>Relative permittivity</span><input id="deviceEditPermittivity" inputmode="decimal" placeholder="Optional" /></label>
+              <label class="field compact-field"><span>Mobility cm2/Vs</span><input id="deviceEditMobility" inputmode="decimal" placeholder="Optional" /></label>
+              <label class="field compact-field"><span>Trap density cm-3</span><input id="deviceEditTrapDensity" inputmode="decimal" placeholder="Optional" /></label>
+              <label class="field compact-field"><span>Barrier eV</span><input id="deviceEditBarrierEv" inputmode="decimal" placeholder="Optional" /></label>
+              <button id="deviceDeleteLayerBtn" class="secondary device-delete-layer-btn" type="button">Delete layer</button>
             </div>
           </section>
           <section class="save-form-grid">

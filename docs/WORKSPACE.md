@@ -154,6 +154,9 @@ Keep local concept pages and screenshots out of this group unless they are inten
 - `docs/CONTRACTS.md`: runtime contract boundary for Python services, HTTP, the static frontend, and future desktop bridge.
 - `docs/ML_RECORDS_AND_TRAINING.md`: current ML record, dataset, package, and baseline training flow.
 - `docs/MODEL_SELECTION.md`: current model-selection roadmap.
+- `docs/MODEL_SOURCE_LEDGER.md`: active evidence ledger for model formulas, device-use sources, interpretation levels, and bounds cleanup.
+- `docs/LITERATURE_READING_NOTES.md`: incremental academic-paper reading notes and evidence-level upgrades.
+- `docs/MODEL_BRANCH_LITERATURE_AUDIT.md`: detailed branch audit snapshot; keep as support material for the active source ledger.
 - `docs/PHYSICS_PARAMETER_REQUIREMENTS.md`: metadata needed for advanced physical models.
 - `docs/DEVICE_METADATA_TEMPLATE.md`: reusable metadata template.
 - `docs/LITERATURE_PRIORS_PBS_CQD_NORMAL_PD.md`: retained literature-prior summary.

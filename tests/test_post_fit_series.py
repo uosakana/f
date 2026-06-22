@@ -5,10 +5,47 @@ import unittest
 import numpy as np
 
 from config import load_config
-from fit.post_fit import double_diode_model, double_diode_series, extended_model, extended_series
+from fit.post_fit import (
+    DRD_DIFFUSION_N_VALUES,
+    DRD_RECOMBINATION_N_VALUES,
+    POST_FIT_DIAGNOSTIC_CANDIDATES,
+    POST_FIT_OVERDRIVE_CANDIDATES,
+    double_diode_model,
+    double_diode_series,
+    extended_model,
+    extended_series,
+)
 
 
 class PostFitSeriesTest(unittest.TestCase):
+    def test_super_overdrive_candidate_space_is_complete(self) -> None:
+        self.assertEqual(
+            POST_FIT_OVERDRIVE_CANDIDATES,
+            (
+                "clean_double_diode",
+                "cqd_heterointerface_s25",
+                "cqd_heterointerface_s20",
+                "perovskite_double_interface",
+                "constrained_double_diode",
+                "free_n2_double_diode",
+                "reverse_field_assisted",
+                "reverse_trap_saturation",
+                "high_forward_power",
+            ),
+        )
+        self.assertIn("reverse_field_assisted", POST_FIT_DIAGNOSTIC_CANDIDATES)
+        self.assertIn("reverse_trap_saturation", POST_FIT_DIAGNOSTIC_CANDIDATES)
+        self.assertIn("high_forward_power", POST_FIT_DIAGNOSTIC_CANDIDATES)
+
+    def test_m4_overdrive_grid_keeps_fixed_anchor_and_expands_profile(self) -> None:
+        self.assertIn(2.0, DRD_RECOMBINATION_N_VALUES)
+        self.assertIn(1.0, DRD_DIFFUSION_N_VALUES)
+        self.assertEqual(min(DRD_RECOMBINATION_N_VALUES), 1.6)
+        self.assertEqual(max(DRD_RECOMBINATION_N_VALUES), 2.4)
+        self.assertEqual(min(DRD_DIFFUSION_N_VALUES), 0.8)
+        self.assertEqual(max(DRD_DIFFUSION_N_VALUES), 1.2)
+        self.assertGreater(len(DRD_RECOMBINATION_N_VALUES) * len(DRD_DIFFUSION_N_VALUES), 9)
+
     def test_double_diode_series_exposes_real_components(self) -> None:
         config = load_config()
         voltage = np.linspace(-0.5, 0.3, 81)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 import hashlib
 import re
@@ -597,23 +598,20 @@ def _post_fit_candidate_payload(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _candidate_float(candidate: dict[str, Any], key: str, default: float = float("inf")) -> float:
+    try:
+        value = float((candidate.get("stats") or {}).get(key))
+    except (TypeError, ValueError):
+        return default
+    return value if np.isfinite(value) else default
+
+
 def _candidate_sort_key(candidate: dict[str, Any]) -> tuple[float, float, int]:
-    stats = candidate.get("stats") or {}
-    mean = stats.get("mean")
-    max_error = stats.get("max")
-    try:
-        mean_value = float(mean)
-    except (TypeError, ValueError):
-        mean_value = float("inf")
-    try:
-        max_value = float(max_error)
-    except (TypeError, ValueError):
-        max_value = float("inf")
     priority = 0 if candidate.get("is_primary") else 1
-    return (mean_value, max_value, priority)
+    return (_candidate_float(candidate, "mean"), _candidate_float(candidate, "max"), priority)
 
 
-def analysis_candidates_payload(dataset, analysis, model_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _analysis_candidate_pool(dataset, analysis, model_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     candidates: list[dict[str, Any]] = []
     if analysis.fit is not None:
         source = analysis.fit.diagnostics.get("display_fit_source") or "primary_fit"
@@ -645,8 +643,111 @@ def analysis_candidates_payload(dataset, analysis, model_rows: list[dict[str, An
         ))
     candidates.extend(_model_candidate_payload(row) for row in model_rows)
     candidates.extend(_post_fit_candidate_payload(row) for row in getattr(analysis, "post_fit_models", []) or [])
+    return candidates
 
-    ranked = sorted(candidates, key=_candidate_sort_key)[:3]
+
+def _series_length(values: Any) -> int:
+    try:
+        return len(values)
+    except TypeError:
+        return 0
+
+
+def _has_complete_candidate_series(candidate: dict[str, Any]) -> bool:
+    series = candidate.get("series") or (candidate.get("fit") or {}).get("series") or {}
+    voltage_len = _series_length(series.get("voltage"))
+    measured_len = _series_length(series.get("measured"))
+    fitted_len = _series_length(series.get("fitted"))
+    return voltage_len > 0 and voltage_len == measured_len == fitted_len
+
+
+def _candidate_diagnostics(candidate: dict[str, Any]) -> dict[str, Any]:
+    return (candidate.get("fit") or {}).get("diagnostics") or candidate.get("diagnostics") or {}
+
+
+def _physical_candidate_score(candidate: dict[str, Any]) -> int:
+    diagnostics = _candidate_diagnostics(candidate)
+    label = str(candidate.get("label") or "").lower()
+    name = str((candidate.get("model_context") or {}).get("model_name") or "").lower()
+    stage = str((candidate.get("model_context") or {}).get("model_stage") or "").upper()
+    confidence = str(diagnostics.get("publication_confidence") or diagnostics.get("physical_confidence") or "").lower()
+    score = 0
+    if "clean_double_diode" in {label, name} or "clean_double_diode" in label or stage == "M4":
+        score += 8
+    if "cqd_heterointerface" in label or "cqd_heterointerface" in name:
+        score += 5
+    if "first_stage_physical" in confidence:
+        score += 4
+    if "medium_literature_supported" in confidence or "medium_if" in confidence:
+        score += 2
+    if diagnostics.get("selected_for_replacement") or candidate.get("promotable"):
+        score += 2
+    if "diagnostic_only_legacy" in confidence or "reverse_trap_saturation" in name or "reverse_trap_saturation" in label:
+        score -= 8
+    return score
+
+
+def _stable_candidate_key(candidate: dict[str, Any]) -> tuple[int, int, float, float]:
+    diagnostics = _candidate_diagnostics(candidate)
+    boundary_hits = len(diagnostics.get("boundary_hits") or [])
+    warnings = len(diagnostics.get("warnings") or [])
+    return (boundary_hits, warnings, _candidate_float(candidate, "mean"), _candidate_float(candidate, "max"))
+
+
+def _champion_entry(role: str, title: str, candidate: dict[str, Any] | None, reason: str) -> dict[str, Any] | None:
+    if candidate is None:
+        return None
+    item = copy.deepcopy(candidate)
+    roles = list(item.get("super_champion_roles") or [])
+    if role not in roles:
+        roles.append(role)
+    item["super_champion_roles"] = roles
+    diagnostics = _candidate_diagnostics(item)
+    return {
+        "role": role,
+        "title": title,
+        "label": item.get("label"),
+        "source": item.get("source"),
+        "mean": _candidate_float(item, "mean", default=None),
+        "max": _candidate_float(item, "max", default=None),
+        "viewable": _has_complete_candidate_series(item),
+        "diagnostic_only": bool(item.get("diagnostic_only")),
+        "promotable": bool(item.get("promotable")),
+        "interpretation_level": diagnostics.get("publication_confidence") or diagnostics.get("physical_confidence") or ("diagnostic_only" if item.get("diagnostic_only") else "fit_candidate"),
+        "reason": reason,
+        "candidate": item,
+    }
+
+
+def super_champions_payload(candidates: list[dict[str, Any]]) -> dict[str, Any]:
+    viewable = [candidate for candidate in candidates if _has_complete_candidate_series(candidate)]
+    searchable = viewable or candidates
+    if not searchable:
+        return {}
+
+    best_fit = min(searchable, key=_candidate_sort_key, default=None)
+    physical_pool = [candidate for candidate in searchable if _physical_candidate_score(candidate) > 0]
+    best_physical = min(
+        physical_pool,
+        key=lambda candidate: (-_physical_candidate_score(candidate), _candidate_float(candidate, "mean"), _candidate_float(candidate, "max")),
+        default=None,
+    )
+    stable_pool = [candidate for candidate in searchable if np.isfinite(_candidate_float(candidate, "mean"))]
+    best_stable = min(stable_pool, key=_stable_candidate_key, default=None)
+    diagnostic_pool = [candidate for candidate in searchable if candidate.get("diagnostic_only")]
+    best_diagnostic = min(diagnostic_pool, key=_candidate_sort_key, default=None)
+
+    entries = [
+        _champion_entry("best_fit", "Best Fit", best_fit, "Lowest mean error among renderable Super candidates."),
+        _champion_entry("best_physical", "Best Physical", best_physical, "Highest-priority physical candidate among the Super search results."),
+        _champion_entry("best_stable", "Best Stable", best_stable, "Lowest-error candidate after preferring fewer boundary hits and warnings."),
+        _champion_entry("best_diagnostic", "Best Diagnostic", best_diagnostic, "Best diagnostic-only curve; viewable but not automatically a final physical model."),
+    ]
+    return {entry["role"]: entry for entry in entries if entry is not None}
+
+
+def analysis_candidates_payload(dataset, analysis, model_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    ranked = sorted(_analysis_candidate_pool(dataset, analysis, model_rows), key=_candidate_sort_key)[:3]
     for index, candidate in enumerate(ranked, start=1):
         candidate["rank"] = index
     return ranked
@@ -711,7 +812,11 @@ def analysis_payload(dataset, analysis) -> FitResultPayload:
 
     payload = serialize_fit(analysis)
     payload["notes"] = dataset_import_notes(dataset.source) + list(payload.get("notes") or [])
-    payload["candidates"] = analysis_candidates_payload(dataset, analysis, payload.get("model_comparison", []))
+    candidate_pool = _analysis_candidate_pool(dataset, analysis, payload.get("model_comparison", []))
+    payload["super_champions"] = super_champions_payload(candidate_pool)
+    payload["candidates"] = sorted(candidate_pool, key=_candidate_sort_key)[:3]
+    for index, candidate in enumerate(payload["candidates"], start=1):
+        candidate["rank"] = index
     payload["run_snapshot"] = run_snapshot_payload(
         dataset,
         analysis,
